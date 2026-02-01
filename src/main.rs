@@ -12,7 +12,7 @@ fn main() {
     let listener = match TcpListener::bind(host_port) {
          Ok(l) => l,
          Err(e) => {
-             error!("Failed to bind to {}", host_port);
+             error!("Failed to bind to {}: {e}", host_port);
              return;
          }
      };
@@ -24,7 +24,7 @@ fn main() {
                  info!("Accepted new connection: {stream:?}");
              }
              Err(e) => {
-                 error!("error: {}", e);
+                 error!("error: {e}");
              }
          }
      }
