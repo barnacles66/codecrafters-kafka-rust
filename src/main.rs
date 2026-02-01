@@ -1,22 +1,31 @@
 #![allow(unused_imports)]
 use std::net::TcpListener;
+use log::{trace, info, error};
 
 fn main() {
+    colog::init();
     // You can use print statements as follows for debugging, they'll be visible when running tests.
-    println!("Logs from your program will appear here!");
+    //info!("Logs from your program will appear here!");
 
-    // TODO: Uncomment the code below to pass the first stage
-    //
-    // let listener = TcpListener::bind("127.0.0.1:9092").unwrap();
-    //
-    // for stream in listener.incoming() {
-    //     match stream {
-    //         Ok(_stream) => {
-    //             println!("accepted new connection");
-    //         }
-    //         Err(e) => {
-    //             println!("error: {}", e);
-    //         }
-    //     }
-    // }
+    let host_port = "127.0.0.1:9092";
+    
+    let listener = match TcpListener::bind(host_port) {
+         Ok(l) => l,
+         Err(e) => {
+             error!("Failed to bind to {}", host_port);
+             return;
+         }
+     };
+    trace!("Listening on {host_port}");
+    
+     for tcp_stream in listener.incoming() {
+         match tcp_stream {
+             Ok(stream) => {
+                 info!("Accepted new connection: {stream:?}");
+             }
+             Err(e) => {
+                 error!("error: {}", e);
+             }
+         }
+     }
 }
