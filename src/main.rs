@@ -172,7 +172,7 @@ impl Response {
 
         self.body.to_bytes(&mut response); 
 
-        let len = response.len() as u32;
+        let len = (response.len() - 4) as u32;
         let len_bytes = len.to_be_bytes();
         for (i, b) in len_bytes.iter().enumerate() {
             response[i] = *b;
