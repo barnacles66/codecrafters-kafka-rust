@@ -73,7 +73,7 @@ impl Request {
 struct Response {
     size: u32,
     correlation_id: u32,
-    error_code: u32,
+    error_code: u16,
 }
 
 impl Response {
