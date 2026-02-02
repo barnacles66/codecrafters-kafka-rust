@@ -111,6 +111,33 @@ impl ApiKey {
     }
 }
 
+impl Display for ApiKey {
+    fn fmt(&self, f:&mut fmt::Formatter) -> fmt::Result {
+        let mut key_bytes = Vec::<u8>::new();
+        self.to_bytes(&mut key_bytes);
+
+        let mut start = 0;
+        let mut end = 2;
+        let tmp_bytes = key_bytes.get(start..end).ok_or(std::fmt::Error)?;
+        write!(f, "{tmp_bytes:?}\t\t//api_key: {}\n", self.api_key);
+
+        start = end;
+        end += 2;
+        let tmp_bytes = key_bytes.get(start..end).ok_or(std::fmt::Error)?;
+        write!(f, "{tmp_bytes:?}\t\t//min ver: {}\n", self.min_ver);
+
+        start = end;
+        end += 2;
+        let tmp_bytes = key_bytes.get(start..end).ok_or(std::fmt::Error)?;
+        write!(f, "{tmp_bytes:?}\t\t//max ver: {}\n", self.max_ver);
+
+        start = end;
+        end += 1;
+        let tmp_bytes = key_bytes.get(start..end).ok_or(std::fmt::Error)?;
+        write!(f, "{tmp_bytes:?}\t\t\t//tag: {}\n", self.tag_buffer)
+    }
+}
+
 struct ApiVerRespBody {
     error_code: u16,
     api_keys: Vec<ApiKey>,
@@ -120,8 +147,38 @@ struct ApiVerRespBody {
 
 impl Display for ApiVerRespBody {
     fn fmt(&self, f:&mut fmt::Formatter) -> fmt::Result {
+        let mut body_bytes = Vec::<u8>::new();
+        self.to_bytes(&mut body_bytes);
+
+        let mut start = 0;
+        let mut end = 2;
+        let tmp_bytes = body_bytes.get(start..end).ok_or(std::fmt::Error)?;
+        let _ = write!(f, "{tmp_bytes:?}\t\t//error code: {}\n", self.error_code);
+
+        start = end;
+        end += 1;
+        let tmp_bytes = body_bytes.get(start..end).ok_or(std::fmt::Error)?;
+        let _ = write!(f, "{tmp_bytes:?}\t\t\t//api_keys array length: {}\n", self.api_keys.len());
+
+        for k in &self.api_keys {
+            let _ = write!(f, "{k}");
+        }
+        end += (7*self.api_keys.len());
+
+        start = end;
+        end += 4;
+        let tmp_bytes = body_bytes.get(start..end).ok_or(std::fmt::Error)?;
+        let _ = write!(f, "{tmp_bytes:?}\t//throttle: {}\n", self.throttle_time_ms);
+
+        start = end;
+        end += 1;
+        let tmp_bytes = body_bytes.get(start..end).ok_or(std::fmt::Error)?;
+        write!(f, "{tmp_bytes:?}\t\t\t//tag: {}\n", self.tag_buffer)
+
+        /*
         write!(f, "ApiVersRespBody(error_code: {}, api_keys: {:?}, throttle: {}, tag: {})",
             self.error_code, self.api_keys, self.throttle_time_ms, self.tag_buffer)
+        */
     }
 }
 
@@ -129,8 +186,8 @@ impl ApiVerRespBody {
     fn to_bytes(&self, write_to: &mut Vec<u8>) {
         let _ = write_to.write(&self.error_code.to_be_bytes());
 
-        info!("n-keys: {}", self.api_keys.len() as u8);
         let len = self.api_keys.len() as u8;
+        info!("n-keys: {}", len);
         let _ = write_to.write(&len.to_be_bytes());
         for key in &self.api_keys {
             key.to_bytes(write_to);
@@ -211,8 +268,27 @@ impl Response {
 
 impl Display for Response {
     fn fmt(&self, f:&mut fmt::Formatter) -> fmt::Result {
-        write!(f, "Response (size: {}, correlation_id: {}, body: {})", 
-            self.size,  self.correlation_id, self.body)
+        let rbytes = self.to_bytes();
+        let sz_bytes = rbytes.get(0..4).ok_or(std::fmt::Error{})?;
+        let _ = write!(f, "{sz_bytes:?}\t//message size: {}\n", self.size);
+
+        let corr_bytes = rbytes.get(4..8).ok_or(std::fmt::Error{})?;
+        let _ = write!(f, "{corr_bytes:?}\t//correlation_id: {}\n", self.correlation_id);
+
+        write!(f, "{}", self.body);
+
+
+        /*
+        let mut s = format!("Response (size: {}, correlation_id: {}, body: {})", 
+            self.size,  self.correlation_id, self.body);
+        s += "bytes:\n";
+        for ch in bytes.chunks_exact(4) {
+            s += &format!("{ch:?}\n");
+        }
+        */
+
+        //write!(f, "{s}")
+        fmt::Result::Ok(())
     }
 }
 
