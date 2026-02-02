@@ -188,7 +188,11 @@ impl Serializer for KafkaSerializer {
         self,
         name: &'static str,
         len: usize,
-    ) -> Result<Self::SerializeStruct, Self::Error> {todo!();}
+    ) -> Result<Self::SerializeStruct, Self::Error> {
+
+        todo!();
+
+    }
     fn serialize_struct_variant(
         self,
         name: &'static str,
