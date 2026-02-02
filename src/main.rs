@@ -168,7 +168,7 @@ impl Display for ApiVerRespBody {
         start = end;
         end += 4;
         let tmp_bytes = body_bytes.get(start..end).ok_or(std::fmt::Error)?;
-        let _ = write!(f, "{tmp_bytes:?}\t//throttle: {}\n", self.throttle_time_ms);
+        let _ = write!(f, "{tmp_bytes:?}\t\t//throttle: {}\n", self.throttle_time_ms);
 
         start = end;
         end += 1;
