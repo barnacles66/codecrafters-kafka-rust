@@ -2,6 +2,7 @@
 use std::net::{TcpListener, TcpStream};
 use std::fmt::Display;
 use std::io::{Read, Write};
+use std::net::{ToSocketAddrs, SocketAddr};
 
 use log::{trace, info, error};
 use serde::ser::{Serialize, Serializer, SerializeStruct};
@@ -9,6 +10,65 @@ use serde::ser;
 
 //mod kafka_serde;
 //use kafka_serde::KafkaSerializer;
+
+trait ReadInt: std::io::Read {
+    fn read_u32(&mut self) -> Option<u32> {
+        let mut u32_bytes = [0_u8; 4];
+        if let Err(e) = self.read_exact(&mut u32_bytes) {
+            error!("Failed to read from TcpStream: {e}");
+            return None;
+        }
+        let u32_num = u32::from_be_bytes(u32_bytes);
+
+        Some(u32_num)
+    }
+
+    fn read_u16(&mut self) -> Option<u16> {
+        let mut u16_bytes = [0_u8; 2];
+        if let Err(e) = self.read_exact(&mut u16_bytes) {
+            error!("Failed to read from TcpStream: {e}");
+            return None;
+        }
+        let u16_num = u16::from_be_bytes(u16_bytes);
+
+        Some(u16_num)
+    }
+
+    fn read_u8(&mut self) -> Option<u8> {
+        let mut u8_bytes = [0_u8; 1];
+        if let Err(e) = self.read_exact(&mut u8_bytes) {
+            error!("Failed to read from TcpStream: {e}");
+            return None;
+        }
+        let u8_num = u8::from_be_bytes(u8_bytes);
+
+        Some(u8_num)
+    }
+}
+
+impl ReadInt for TcpStream {}
+
+struct Request {
+    size: u32,
+
+    /* header */
+    req_api_key: u16,
+    req_api_ver: u16,
+    correlation_id: u32,
+}
+
+impl Request {
+    fn from_stream(stream: &mut TcpStream) -> Option<Self> {
+
+        let size = stream.read_u32()?;
+        let req_api_key = stream.read_u16()?;
+        let req_api_ver = stream.read_u16()?;
+        let correlation_id = stream.read_u32()?;
+
+        Some(Self{size, req_api_key, req_api_ver, correlation_id})
+    }
+
+}
 
 struct Response {
     size: u32,
@@ -25,43 +85,79 @@ impl Response {
     }
 }
 
+struct KafkaServer {
+    sock_addr: SocketAddr,
+    listener: TcpListener,
+}
+
+impl KafkaServer {
+    fn new<A>(addr: A) -> Option<Self>
+        where A: ToSocketAddrs + std::fmt::Debug
+
+    {
+        let sock_addr = match addr.to_socket_addrs() {
+            Ok(mut sa_iter) => { 
+                match sa_iter.next(){
+                    Some(sa) => sa,
+                    None => return None,
+                }
+            },
+            Err(e) => {
+                error!("Failed to convert {addr:?} to SocketAddr: {e}");
+                return None;
+            }
+        };
+
+
+        let listener = match TcpListener::bind(&sock_addr) {
+             Ok(l) => l,
+             Err(e) => {
+                 error!("Failed to bind to {:?}: {e}", sock_addr);
+                 return None;
+             }
+         };
+        info!("Listening on {sock_addr:?}");
+
+
+        Some(Self{sock_addr, listener})
+    }
+
+    fn start(&self) {
+         for tcp_stream_res in self.listener.incoming() {
+             let mut tcp_stream = match tcp_stream_res {
+                 Ok(stream) => stream, 
+                 Err(e) => {
+                     error!("error: {e}");
+                     continue;
+                 }
+             };
+
+             let Some(req) = Request::from_stream(&mut tcp_stream) else {
+                 error!("Failed to read request from stream.");
+                 continue;
+             };
+
+             let response = Response {size: 0, correlation_id: req.correlation_id};
+             if let Err(e) = tcp_stream.write_all(&response.to_bytes()) {
+                 error!("Failed to write to stream: {e}");
+                 continue;
+             }
+             info!("Wrote to the TCP stream({tcp_stream:?})");
+         }
+
+    }
+
+}
+
 fn main() {
     colog::init();
 
     let host_port = "127.0.0.1:9092";
 
-    let listener = match TcpListener::bind(host_port) {
-         Ok(l) => l,
-         Err(e) => {
-             error!("Failed to bind to {}: {e}", host_port);
-             return;
-         }
-     };
-    trace!("Listening on {host_port}");
+    let Some(server) = KafkaServer::new(host_port) else {
+        return;
+    };
+
+    server.start();
     
-     for tcp_stream_res in listener.incoming() {
-         let mut tcp_stream = match tcp_stream_res {
-             Ok(stream) => stream, 
-             Err(e) => {
-                 error!("error: {e}");
-                 continue;
-             }
-         };
-
-         let mut buf = [0_u8; 4];
-         if let Err(e) = tcp_stream.read_exact(&mut buf) {
-             error!("Failed to read from the stream: {e}");
-             continue;
-         }
-
-         let response = Response {size: 0, correlation_id: 7};
-         if let Err(e) = tcp_stream.write_all(&response.to_bytes()) {
-             error!("Failed to write to stream: {e}");
-             continue;
-         }
-         info!("Wrote to the TCP stream");
-
-
-
-     }
 }
