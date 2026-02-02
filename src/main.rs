@@ -1,6 +1,7 @@
 #![allow(unused_imports)]
 use std::net::{TcpListener, TcpStream};
 use std::fmt::Display;
+use std::fmt;
 use std::io::{Read, Write, Seek};
 use std::net::{ToSocketAddrs, SocketAddr};
 
@@ -84,6 +85,16 @@ impl RespBody {
     }
 }
 
+impl Display for RespBody {
+    fn fmt(&self, f:&mut fmt::Formatter) -> fmt::Result {
+        match self {
+            RespBody::ApiVer(b) => write!(f, "{b}"),
+            RespBody::Other(b) => write!(f, "{b}"),
+        }
+    }
+}
+
+#[derive(Debug)]
 struct ApiKey {
     api_key: u16,
     min_ver: u16,
@@ -105,10 +116,18 @@ struct ApiVerRespBody {
     tag_buffer: u8
 }
 
+impl Display for ApiVerRespBody {
+    fn fmt(&self, f:&mut fmt::Formatter) -> fmt::Result {
+        write!(f, "ApiVersRespBody(error_code: {}, api_keys: {:?}, throttle: {}, tag: {})",
+            self.error_code, self.api_keys, self.throttle_time_ms, self.tag_buffer)
+    }
+}
+
 impl ApiVerRespBody {
     fn to_bytes(&self, write_to: &mut Vec<u8>) {
         let _ = write_to.write(&self.error_code.to_be_bytes());
 
+        info!("n-keys: {}", self.api_keys.len());
         let len = self.api_keys.len() as u8;
         let _ = write_to.write(&len.to_be_bytes());
         for key in &self.api_keys {
@@ -130,12 +149,17 @@ impl OtherRespBody {
     }
 }
 
+impl Display for OtherRespBody {
+    fn fmt(&self, f:&mut fmt::Formatter) -> fmt::Result {
+        write!(f, "OtherRespBody(error_code: {})", self.error_code)
+    }
+}
+
 struct Response {
     size: u32,
     correlation_id: u32,
     body: RespBody
 }
-
 
 impl Response {
     fn new(size: u32, correlation_id: u32, api_key: u16, error_code: u16) -> Self {
@@ -182,6 +206,13 @@ impl Response {
     }
 }
 
+impl Display for Response {
+    fn fmt(&self, f:&mut fmt::Formatter) -> fmt::Result {
+        write!(f, "Response (size: {}, correlation_id: {}, body: {})", 
+            self.size,  self.correlation_id, self.body)
+    }
+}
+
 struct KafkaServer {
     sock_addr: SocketAddr,
     listener: TcpListener,
@@ -213,8 +244,6 @@ impl KafkaServer {
                  return None;
              }
          };
-        info!("Listening on {sock_addr:?}");
-
 
         Some(Self{sock_addr, listener})
     }
@@ -253,6 +282,7 @@ impl KafkaServer {
     }
 
     fn start(&self) {
+        info!("Listening on {}", self.sock_addr);
          for tcp_stream_res in self.listener.incoming() {
              let mut tcp_stream = match tcp_stream_res {
                  Ok(stream) => stream, 
@@ -271,6 +301,8 @@ impl KafkaServer {
                  18 => self.handle_api_versions(&req),
                  _ => self.handle_other(&req),
              };
+
+             info!("{response}");
 
              
              if let Err(e) = tcp_stream.write_all(&response.to_bytes()) {
