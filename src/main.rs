@@ -186,8 +186,9 @@ impl ApiVerRespBody {
     fn to_bytes(&self, write_to: &mut Vec<u8>) {
         let _ = write_to.write(&self.error_code.to_be_bytes());
 
-        let len = self.api_keys.len() as u8;
-        info!("n-keys: {}", len);
+        //First, the length N + 1 is given as an UNSIGNED_VARINT for COMPACT_ARRAY
+        let len = (self.api_keys.len() + 1) as u8;
+        info!("n-keys: {}", len - 1);
         let _ = write_to.write(&len.to_be_bytes());
         for key in &self.api_keys {
             key.to_bytes(write_to);
