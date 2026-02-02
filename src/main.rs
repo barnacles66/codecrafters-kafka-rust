@@ -77,6 +77,13 @@ impl Request {
         let req_api_ver = stream.read_u16()?;
         let correlation_id = stream.read_u32()?;
 
+        let mut buf = vec![0_u8; (size -2 -2 -4) as usize];
+
+        if let Err(e) = stream.read_exact(&mut buf) {
+            println!("Failed to read the whole request: {e}");
+            return None;
+        }
+
         Some(Self{size, req_api_key, req_api_ver, correlation_id})
     }
 
@@ -272,7 +279,7 @@ impl Response {
         let len = (response.len() - 4) as i32;
         //let len = 39 as i32;
         let len_bytes = len.to_be_bytes();
-        for (i, b) in len_bytes.iter().rev().enumerate() {
+        for (i, b) in len_bytes.iter().enumerate() {
             response[i] = *b;
         }
 
@@ -399,7 +406,9 @@ impl KafkaServer {
                  info!("{response}");
 
                  
-                 if let Err(e) = tcp_stream.write_all(&response.to_bytes()) {
+                 let response_bytes = response.to_bytes();
+                 info!("before-writing: {} bytes", response_bytes.len());
+                 if let Err(e) = tcp_stream.write_all(&response_bytes) {
                      error!("Failed to write to stream: {e}");
                      break;
                  }
