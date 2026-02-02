@@ -13,6 +13,17 @@ use serde::ser;
 //use kafka_serde::KafkaSerializer;
 
 trait ReadInt: std::io::Read {
+    fn read_i32(&mut self) -> Option<i32> {
+        let mut i32_bytes = [0_u8; 4];
+        if let Err(e) = self.read_exact(&mut i32_bytes) {
+            error!("Failed to read from TcpStream: {e}");
+            return None;
+        }
+        let i32_num = i32::from_be_bytes(i32_bytes);
+
+        Some(i32_num)
+    }
+
     fn read_u32(&mut self) -> Option<u32> {
         let mut u32_bytes = [0_u8; 4];
         if let Err(e) = self.read_exact(&mut u32_bytes) {
@@ -50,7 +61,7 @@ trait ReadInt: std::io::Read {
 impl ReadInt for TcpStream {}
 
 struct Request {
-    size: u32,
+    size: i32,
 
     /* header */
     req_api_key: u16,
@@ -61,7 +72,7 @@ struct Request {
 impl Request {
     fn from_stream(stream: &mut TcpStream) -> Option<Self> {
 
-        let size = stream.read_u32()?;
+        let size = stream.read_i32()?;
         let req_api_key = stream.read_u16()?;
         let req_api_ver = stream.read_u16()?;
         let correlation_id = stream.read_u32()?;
@@ -231,9 +242,7 @@ impl Response {
                     tag_buffer: 0,
                 };
                 let mut api_keys = Vec::new();
-                api_keys.push(api_key.clone());
-                api_keys.push(api_key.clone());
-                api_keys.push(api_key.clone());
+                api_keys.push(api_key);
 
                 RespBody::ApiVer(ApiVerRespBody 
                     {error_code, api_keys, throttle_time_ms: 0, tag_buffer: 0}
