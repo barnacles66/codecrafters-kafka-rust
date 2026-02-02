@@ -1,7 +1,7 @@
 #![allow(unused_imports)]
 use std::net::{TcpListener, TcpStream};
 use std::fmt::Display;
-use std::io::{Read, Write};
+use std::io::{Read, Write, Seek};
 use std::net::{ToSocketAddrs, SocketAddr};
 
 use log::{trace, info, error};
@@ -34,7 +34,7 @@ trait ReadInt: std::io::Read {
         Some(u16_num)
     }
 
-    fn read_u8(&mut self) -> Option<u8> {
+    fn _read_u8(&mut self) -> Option<u8> {
         let mut u8_bytes = [0_u8; 1];
         if let Err(e) = self.read_exact(&mut u8_bytes) {
             error!("Failed to read from TcpStream: {e}");
@@ -70,18 +70,113 @@ impl Request {
 
 }
 
-struct Response {
-    size: u32,
-    correlation_id: u32,
+enum RespBody {
+    ApiVer(ApiVerRespBody),
+    Other(OtherRespBody)
+}
+
+impl RespBody {
+    fn to_bytes(&self, write_to: &mut Vec<u8>) {
+        match self {
+            RespBody::ApiVer(b) => {b.to_bytes(write_to);},
+            RespBody::Other(b) => {b.to_bytes(write_to);},
+        }
+    }
+}
+
+struct ApiKey {
+    api_key: u16,
+    min_ver: u16,
+    max_ver: u16,
+}
+
+impl ApiKey {
+    fn to_bytes(&self, write_to: &mut Vec<u8>) {
+        let _ = write_to.write(&self.api_key.to_be_bytes());
+        let _ = write_to.write(&self.min_ver.to_be_bytes());
+        let _ = write_to.write(&self.max_ver.to_be_bytes());
+    }
+}
+
+struct ApiVerRespBody {
+    error_code: u16,
+    api_keys: Vec<ApiKey>,
+    throttle_time_ms: u32,
+    tag_buffer: u8
+}
+
+impl ApiVerRespBody {
+    fn to_bytes(&self, write_to: &mut Vec<u8>) {
+        let _ = write_to.write(&self.error_code.to_be_bytes());
+
+        let len = self.api_keys.len() as u8;
+        let _ = write_to.write(&len.to_be_bytes());
+        for key in &self.api_keys {
+            key.to_bytes(write_to);
+        }
+
+        let _ = write_to.write(&self.throttle_time_ms.to_be_bytes());
+        let _ = write_to.write(&self.tag_buffer.to_be_bytes());
+    }
+}
+
+struct OtherRespBody {
     error_code: u16,
 }
 
+impl OtherRespBody {
+    fn to_bytes(&self, write_to: &mut Vec<u8>) {
+        let _ = write_to.write(&self.error_code.to_be_bytes());
+    }
+}
+
+struct Response {
+    size: u32,
+    correlation_id: u32,
+    body: RespBody
+}
+
+
 impl Response {
+    fn new(size: u32, correlation_id: u32, api_key: u16, error_code: u16) -> Self {
+        let body = match api_key {
+            18 => { 
+                let api_key = ApiKey {
+                    api_key: 18,
+                    min_ver: 0,
+                    max_ver: 4
+                };
+                let mut api_keys = Vec::new();
+                api_keys.push(api_key);
+
+                RespBody::ApiVer(ApiVerRespBody 
+                    {error_code, api_keys, throttle_time_ms: 0, tag_buffer: 0}
+                )
+            },
+            _ => RespBody::Other(OtherRespBody{
+                error_code
+            }),
+        };
+
+        Self {
+            size,
+            correlation_id,
+            body
+        }
+    }
+
     fn to_bytes(&self) -> Vec<u8> {
         let mut response = Vec::<u8>::new();
         let _ = response.write(&self.size.to_be_bytes());
         let _ = response.write(&self.correlation_id.to_be_bytes());
-        let _ = response.write(&self.error_code.to_be_bytes());
+
+        self.body.to_bytes(&mut response); 
+
+        let len = response.len() as u32;
+        let len_bytes = len.to_be_bytes();
+        for (i, b) in len_bytes.iter().enumerate() {
+            response[i] = *b;
+        }
 
         response
     }
@@ -130,22 +225,29 @@ impl KafkaServer {
             error_code = 35;
         } 
 
+        let response = Response::new(0, req.correlation_id, 18, error_code);
+        /*
         let response = Response {
             size: 0, 
             correlation_id: req.correlation_id,
             error_code,
         };
+        */
 
         response
 
     }
 
     fn handle_other(&self, req: &Request) -> Response {
+        let response = Response::new(0, req.correlation_id, 10, 0);
+
+        /*
         let response = Response {
             size: 0, 
             correlation_id: req.correlation_id,
             error_code: 0,
         };
+        */
 
         response
     }
