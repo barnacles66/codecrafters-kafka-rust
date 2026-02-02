@@ -242,13 +242,22 @@ struct Response {
 impl Response {
     fn new(size: i32, correlation_id: u32, api_key: u16, error_code: u16) -> Self { let body = match api_key {
             18 => { 
+                let mut api_keys = Vec::new();
+
                 let api_key = ApiKey {
-                    api_key: 18,
+                    api_key: 18, //ApiVersions
                     min_ver: 0,
                     max_ver: 4,
                     tag_buffer: 0,
                 };
-                let mut api_keys = Vec::new();
+                api_keys.push(api_key);
+
+                let api_key = ApiKey {
+                    api_key: 75, //DescribeTopicPartitions
+                    min_ver: 0,
+                    max_ver: 0,
+                    tag_buffer: 0,
+                };
                 api_keys.push(api_key);
 
                 RespBody::ApiVer(ApiVerRespBody 
