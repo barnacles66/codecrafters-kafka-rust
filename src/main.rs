@@ -168,7 +168,7 @@ impl Display for ApiVerRespBody {
         start = end;
         end += 4;
         let tmp_bytes = body_bytes.get(start..end).ok_or(std::fmt::Error)?;
-        let _ = write!(f, "{tmp_bytes:?}\t\t//throttle: {}\n", self.throttle_time_ms);
+        let _ = write!(f, "{tmp_bytes:?}\t//throttle: {}\n", self.throttle_time_ms);
 
         start = end;
         end += 1;
@@ -372,24 +372,27 @@ impl KafkaServer {
                  }
              };
 
-             let Some(req) = Request::from_stream(&mut tcp_stream) else {
-                 error!("Failed to read request from stream.");
-                 continue;
-             };
-            
-             let response = match req.req_api_key {
-                 18 => self.handle_api_versions(&req),
-                 _ => self.handle_other(&req),
-             };
+             loop {
+                 let Some(req) = Request::from_stream(&mut tcp_stream) else {
+                     error!("Failed to read request from stream.");
+                     break;
+                 };
+                
+                 let response = match req.req_api_key {
+                     18 => self.handle_api_versions(&req),
+                     _ => self.handle_other(&req),
+                 };
 
-             info!("{response}");
+                 info!("{response}");
 
-             
-             if let Err(e) = tcp_stream.write_all(&response.to_bytes()) {
-                 error!("Failed to write to stream: {e}");
-                 continue;
+                 
+                 if let Err(e) = tcp_stream.write_all(&response.to_bytes()) {
+                     error!("Failed to write to stream: {e}");
+                     break;
+                 }
+                 info!("Wrote to the TCP stream({tcp_stream:?})");
              }
-             info!("Wrote to the TCP stream({tcp_stream:?})");
+
          }
 
     }
