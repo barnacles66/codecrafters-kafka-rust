@@ -94,7 +94,7 @@ impl Display for RespBody {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct ApiKey {
     api_key: u16,
     min_ver: u16,
@@ -163,7 +163,7 @@ impl Display for ApiVerRespBody {
         for k in &self.api_keys {
             let _ = write!(f, "{k}");
         }
-        end += (7*self.api_keys.len());
+        end += 7*self.api_keys.len();
 
         start = end;
         end += 4;
@@ -216,14 +216,13 @@ impl Display for OtherRespBody {
 }
 
 struct Response {
-    size: u32,
+    size: i32,
     correlation_id: u32,
     body: RespBody
 }
 
 impl Response {
-    fn new(size: u32, correlation_id: u32, api_key: u16, error_code: u16) -> Self {
-        let body = match api_key {
+    fn new(size: i32, correlation_id: u32, api_key: u16, error_code: u16) -> Self { let body = match api_key {
             18 => { 
                 let api_key = ApiKey {
                     api_key: 18,
@@ -232,7 +231,9 @@ impl Response {
                     tag_buffer: 0,
                 };
                 let mut api_keys = Vec::new();
-                api_keys.push(api_key);
+                api_keys.push(api_key.clone());
+                api_keys.push(api_key.clone());
+                api_keys.push(api_key.clone());
 
                 RespBody::ApiVer(ApiVerRespBody 
                     {error_code, api_keys, throttle_time_ms: 0, tag_buffer: 0}
@@ -257,7 +258,9 @@ impl Response {
 
         self.body.to_bytes(&mut response); 
 
-        let len = (response.len() - 4) as u32;
+        info!("res-len: {}", response.len());
+
+        let len = (response.len() - 4) as i32;
         let len_bytes = len.to_be_bytes();
         for (i, b) in len_bytes.iter().enumerate() {
             response[i] = *b;
