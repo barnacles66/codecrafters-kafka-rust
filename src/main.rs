@@ -99,6 +99,7 @@ struct ApiKey {
     api_key: u16,
     min_ver: u16,
     max_ver: u16,
+    tag_buffer: u8,
 }
 
 impl ApiKey {
@@ -106,6 +107,7 @@ impl ApiKey {
         let _ = write_to.write(&self.api_key.to_be_bytes());
         let _ = write_to.write(&self.min_ver.to_be_bytes());
         let _ = write_to.write(&self.max_ver.to_be_bytes());
+        let _ = write_to.write(&self.tag_buffer.to_be_bytes());
     }
 }
 
@@ -127,7 +129,7 @@ impl ApiVerRespBody {
     fn to_bytes(&self, write_to: &mut Vec<u8>) {
         let _ = write_to.write(&self.error_code.to_be_bytes());
 
-        info!("n-keys: {}", self.api_keys.len());
+        info!("n-keys: {}", self.api_keys.len() as u8);
         let len = self.api_keys.len() as u8;
         let _ = write_to.write(&len.to_be_bytes());
         for key in &self.api_keys {
@@ -168,7 +170,8 @@ impl Response {
                 let api_key = ApiKey {
                     api_key: 18,
                     min_ver: 0,
-                    max_ver: 4
+                    max_ver: 4,
+                    tag_buffer: 0,
                 };
                 let mut api_keys = Vec::new();
                 api_keys.push(api_key);
