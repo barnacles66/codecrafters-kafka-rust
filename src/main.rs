@@ -348,7 +348,7 @@ impl KafkaServer {
         Some(Self{sock_addr, listener})
     }
 
-    fn handle_api_versions(&self, req: &Request) -> Response {
+    fn handle_api_versions(req: &Request) -> Response {
         let mut error_code = 0;
         if req.req_api_ver > 4 {
             error_code = 35;
@@ -367,7 +367,7 @@ impl KafkaServer {
 
     }
 
-    fn handle_other(&self, req: &Request) -> Response {
+    fn handle_other(req: &Request) -> Response {
         let response = Response::new(0, req.correlation_id, 10, 0);
 
         /*
@@ -392,28 +392,32 @@ impl KafkaServer {
                  }
              };
 
-             loop {
-                 let Some(req) = Request::from_stream(&mut tcp_stream) else {
-                     error!("Failed to read request from stream.");
-                     break;
-                 };
-                
-                 let response = match req.req_api_key {
-                     18 => self.handle_api_versions(&req),
-                     _ => self.handle_other(&req),
-                 };
+             let th = std::thread::spawn(move || {
+                loop {
+                     let Some(req) = Request::from_stream(&mut tcp_stream) else {
+                         error!("Failed to read request from stream.");
+                         break;
+                     };
+                    
+                     let response = match req.req_api_key {
+                         18 => KafkaServer::handle_api_versions(&req),
+                         _ => KafkaServer::handle_other(&req),
+                     };
 
-                 info!("{response}");
+                     info!("{response}");
 
-                 
-                 let response_bytes = response.to_bytes();
-                 info!("before-writing: {} bytes", response_bytes.len());
-                 if let Err(e) = tcp_stream.write_all(&response_bytes) {
-                     error!("Failed to write to stream: {e}");
-                     break;
+                     
+                     let response_bytes = response.to_bytes();
+                     info!("before-writing: {} bytes", response_bytes.len());
+                     if let Err(e) = tcp_stream.write_all(&response_bytes) {
+                         error!("Failed to write to stream: {e}");
+                         break;
+                     }
+                     info!("Wrote to the TCP stream({tcp_stream:?})");
                  }
-                 info!("Wrote to the TCP stream({tcp_stream:?})");
-             }
+
+             });
+             
 
          }
 
