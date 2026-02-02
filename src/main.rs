@@ -73,6 +73,7 @@ impl Request {
 struct Response {
     size: u32,
     correlation_id: u32,
+    error_code: u32,
 }
 
 impl Response {
@@ -80,6 +81,7 @@ impl Response {
         let mut response = Vec::<u8>::new();
         let _ = response.write(&self.size.to_be_bytes());
         let _ = response.write(&self.correlation_id.to_be_bytes());
+        let _ = response.write(&self.error_code.to_be_bytes());
 
         response
     }
@@ -122,6 +124,32 @@ impl KafkaServer {
         Some(Self{sock_addr, listener})
     }
 
+    fn handle_api_versions(&self, req: &Request) -> Response {
+        let mut error_code = 0;
+        if req.req_api_ver > 4 {
+            error_code = 35;
+        } 
+
+        let response = Response {
+            size: 0, 
+            correlation_id: req.correlation_id,
+            error_code,
+        };
+
+        response
+
+    }
+
+    fn handle_other(&self, req: &Request) -> Response {
+        let response = Response {
+            size: 0, 
+            correlation_id: req.correlation_id,
+            error_code: 0,
+        };
+
+        response
+    }
+
     fn start(&self) {
          for tcp_stream_res in self.listener.incoming() {
              let mut tcp_stream = match tcp_stream_res {
@@ -136,8 +164,13 @@ impl KafkaServer {
                  error!("Failed to read request from stream.");
                  continue;
              };
+            
+             let response = match req.req_api_key {
+                 18 => self.handle_api_versions(&req),
+                 _ => self.handle_other(&req),
+             };
 
-             let response = Response {size: 0, correlation_id: req.correlation_id};
+             
              if let Err(e) = tcp_stream.write_all(&response.to_bytes()) {
                  error!("Failed to write to stream: {e}");
                  continue;
