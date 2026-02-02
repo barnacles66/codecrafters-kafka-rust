@@ -25,24 +25,8 @@ impl Response {
     }
 }
 
-/*
-impl Serialize for Response {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-        where
-            S: serde::Serializer {
-        
-        let mut state = serializer.serialize_struct("Response", 2)?;
-        state.serialize_field("size", &self.size)?;
-        state.serialize_field("correlation_id", &self.correlation_id)?;
-        state.end()
-    }
-}
-*/
-
 fn main() {
     colog::init();
-    // You can use print statements as follows for debugging, they'll be visible when running tests.
-    //info!("Logs from your program will appear here!");
 
     let host_port = "127.0.0.1:9092";
 
