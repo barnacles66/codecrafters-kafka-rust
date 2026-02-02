@@ -270,9 +270,9 @@ impl Response {
         info!("res-len: {}", response.len());
 
         let len = (response.len() - 4) as i32;
-        let len = 39 as i32;
+        //let len = 39 as i32;
         let len_bytes = len.to_be_bytes();
-        for (i, b) in len_bytes.iter().enumerate() {
+        for (i, b) in len_bytes.iter().rev().enumerate() {
             response[i] = *b;
         }
 
