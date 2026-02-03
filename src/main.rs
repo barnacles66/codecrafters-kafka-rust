@@ -137,17 +137,17 @@ impl Display for ApiKey {
         let mut start = 0;
         let mut end = 2;
         let tmp_bytes = key_bytes.get(start..end).ok_or(std::fmt::Error)?;
-        write!(f, "{tmp_bytes:?}\t\t//api_key: {}\n", self.api_key);
+        let _ = write!(f, "{tmp_bytes:?}\t\t//api_key: {}\n", self.api_key);
 
         start = end;
         end += 2;
         let tmp_bytes = key_bytes.get(start..end).ok_or(std::fmt::Error)?;
-        write!(f, "{tmp_bytes:?}\t\t//min ver: {}\n", self.min_ver);
+        let _ = write!(f, "{tmp_bytes:?}\t\t//min ver: {}\n", self.min_ver);
 
         start = end;
         end += 2;
         let tmp_bytes = key_bytes.get(start..end).ok_or(std::fmt::Error)?;
-        write!(f, "{tmp_bytes:?}\t\t//max ver: {}\n", self.max_ver);
+        let _ = write!(f, "{tmp_bytes:?}\t\t//max ver: {}\n", self.max_ver);
 
         start = end;
         end += 1;
@@ -305,7 +305,7 @@ impl Display for Response {
         let corr_bytes = rbytes.get(4..8).ok_or(std::fmt::Error{})?;
         let _ = write!(f, "{corr_bytes:?}\t//correlation_id: {}\n", self.correlation_id);
 
-        write!(f, "{}", self.body);
+        write!(f, "{}", self.body)
 
 
         /*
@@ -318,16 +318,15 @@ impl Display for Response {
         */
 
         //write!(f, "{s}")
-        fmt::Result::Ok(())
     }
 }
 
-struct KafkaServer {
+struct KafkaListener {
     sock_addr: SocketAddr,
     listener: TcpListener,
 }
 
-impl KafkaServer {
+impl KafkaListener {
     fn new<A>(addr: A) -> Option<Self>
         where A: ToSocketAddrs + std::fmt::Debug
 
@@ -357,7 +356,36 @@ impl KafkaServer {
         Some(Self{sock_addr, listener})
     }
 
-    fn handle_api_versions(req: &Request) -> Response {
+
+
+    fn start(&self) {
+        info!("Listening on {}", self.sock_addr);
+         for tcp_stream_res in self.listener.incoming() {
+             let tcp_stream = match tcp_stream_res {
+                 Ok(stream) => stream, 
+                 Err(e) => {
+                     error!("error: {e}");
+                     continue;
+                 }
+             };
+
+             let th = std::thread::spawn(move || {
+                 let server = KafkaServer{};
+                 server.run(tcp_stream);
+             });
+             
+
+         }
+
+    }
+
+}
+
+struct KafkaServer {}
+
+impl KafkaServer {
+
+    fn handle_api_versions(&self, req: &Request) -> Response {
         let mut error_code = 0;
         if req.req_api_ver > 4 {
             error_code = 35;
@@ -376,7 +404,7 @@ impl KafkaServer {
 
     }
 
-    fn handle_other(req: &Request) -> Response {
+    fn handle_other(&self, req: &Request) -> Response {
         let response = Response::new(0, req.correlation_id, 10, 0);
 
         /*
@@ -390,48 +418,31 @@ impl KafkaServer {
         response
     }
 
-    fn start(&self) {
-        info!("Listening on {}", self.sock_addr);
-         for tcp_stream_res in self.listener.incoming() {
-             let mut tcp_stream = match tcp_stream_res {
-                 Ok(stream) => stream, 
-                 Err(e) => {
-                     error!("error: {e}");
-                     continue;
-                 }
+    fn run(&self, mut tcp_stream: TcpStream) {
+        loop {
+             let Some(req) = Request::from_stream(&mut tcp_stream) else {
+                 error!("Failed to read request from stream.");
+                 break;
+             };
+            
+             let response = match req.req_api_key {
+                 18 => self.handle_api_versions(&req),
+                 _ => self.handle_other(&req),
              };
 
-             let th = std::thread::spawn(move || {
-                loop {
-                     let Some(req) = Request::from_stream(&mut tcp_stream) else {
-                         error!("Failed to read request from stream.");
-                         break;
-                     };
-                    
-                     let response = match req.req_api_key {
-                         18 => KafkaServer::handle_api_versions(&req),
-                         _ => KafkaServer::handle_other(&req),
-                     };
+             info!("{response}");
 
-                     info!("{response}");
-
-                     
-                     let response_bytes = response.to_bytes();
-                     info!("before-writing: {} bytes", response_bytes.len());
-                     if let Err(e) = tcp_stream.write_all(&response_bytes) {
-                         error!("Failed to write to stream: {e}");
-                         break;
-                     }
-                     info!("Wrote to the TCP stream({tcp_stream:?})");
-                 }
-
-             });
              
-
+             let response_bytes = response.to_bytes();
+             info!("before-writing: {} bytes", response_bytes.len());
+             if let Err(e) = tcp_stream.write_all(&response_bytes) {
+                 error!("Failed to write to stream: {e}");
+                 break;
+             }
+             info!("Wrote to the TCP stream({tcp_stream:?})");
          }
 
     }
-
 }
 
 fn main() {
@@ -439,10 +450,10 @@ fn main() {
 
     let host_port = "127.0.0.1:9092";
 
-    let Some(server) = KafkaServer::new(host_port) else {
+    let Some(listener) = KafkaListener::new(host_port) else {
         return;
     };
 
-    server.start();
+    listener.start();
     
 }
