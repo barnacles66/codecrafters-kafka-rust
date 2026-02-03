@@ -360,20 +360,35 @@ impl KafkaListener {
 
     fn start(&self) {
         info!("Listening on {}", self.sock_addr);
-         for tcp_stream_res in self.listener.incoming() {
-             let tcp_stream = match tcp_stream_res {
-                 Ok(stream) => stream, 
-                 Err(e) => {
-                     error!("error: {e}");
-                     continue;
-                 }
-             };
+        let mut handles = Vec::new();
+        let mut handles_reinsert = Vec::new();
+        for tcp_stream_res in self.listener.incoming() {
+            let tcp_stream = match tcp_stream_res {
+                Ok(stream) => stream, 
+                Err(e) => {
+                    error!("error: {e}");
+                    continue;
+                }
+            };
 
-             let th = std::thread::spawn(move || {
-                 let server = KafkaServer{};
-                 server.run(tcp_stream);
-             });
-             
+            let th = std::thread::spawn(move || {
+                let server = KafkaServer{};
+                server.run(tcp_stream);
+            });
+
+            handles.push(th);
+
+            while let Some(th) = handles.pop() {
+                if th.is_finished() {
+                    let _ = th.join();
+                    continue;
+                }
+                handles_reinsert.push(th);
+            }
+
+            while let Some(th) = handles_reinsert.pop() {
+                handles.push(th);
+            }
 
          }
 
