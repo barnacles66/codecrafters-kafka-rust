@@ -1,13 +1,13 @@
-#![allow(unused)]
+//#![allow(unused)]
 use std::net::{TcpListener, TcpStream};
 use std::fmt::Display;
 use std::fmt;
-use std::io::{Read, Write, Seek, Cursor};
+use std::io::{Read, Write, Cursor};
 use std::net::{ToSocketAddrs, SocketAddr};
 
-use log::{trace, info, error};
-use serde::ser::{Serialize, Serializer, SerializeStruct};
-use serde::ser;
+use log::{info, error};
+
+
 
 //mod kafka_serde;
 //use kafka_serde::KafkaSerializer;
@@ -149,6 +149,7 @@ impl Request {
                 let desc = DescribeTopicPartitionsBody::from_stream(&mut cursor)?;
                 ReqBody::DescribeTopicPartitions(desc)
             },
+            18 => ReqBody::ApiVer(ApiVerReqBody {}),
             _ => ReqBody::Other(OtherReqBody{})
         };
 
@@ -158,8 +159,8 @@ impl Request {
 
 impl Display for Request {
     fn fmt(&self, f:&mut fmt::Formatter) -> fmt::Result {
-        writeln!(f, "size: {}", self.size);
-        writeln!(f, "header: {}", self.header);
+        let _ = writeln!(f, "size: {}", self.size);
+        let _ = writeln!(f, "header: {}", self.header);
         writeln!(f, "body: {}", self.body)
     }
 }
@@ -174,9 +175,9 @@ struct ReqHdr {
 
 impl Display for ReqHdr {
     fn fmt(&self, f:&mut fmt::Formatter) -> fmt::Result {
-        write!(f, "req_api_key: {}, ", self.req_api_key);
-        write!(f, "req_api_ver: {}, ", self.req_api_ver);
-        write!(f, "correlation_id: {}, ", self.correlation_id);
+        let _ = write!(f, "req_api_key: {}, ", self.req_api_key);
+        let _ = write!(f, "req_api_ver: {}, ", self.req_api_ver);
+        let _ = write!(f, "correlation_id: {}, ", self.correlation_id);
         write!(f, "client_id: {}", self.client_id)
     }
 
@@ -242,44 +243,6 @@ struct Response {
 }
 
 impl Response {
-    fn new(size: i32, correlation_id: u32, api_key: u16, error_code: u16) -> Self { 
-        let body = match api_key {
-            18 => { 
-                let mut api_keys = Vec::new();
-
-                let api_key = ApiKey {
-                    api_key: 18, //ApiVersions
-                    min_ver: 0,
-                    max_ver: 4,
-                    tag_buffer: 0,
-                };
-                api_keys.push(api_key);
-
-                let api_key = ApiKey {
-                    api_key: 75, //DescribeTopicPartitions
-                    min_ver: 0,
-                    max_ver: 0,
-                    tag_buffer: 0,
-                };
-                api_keys.push(api_key);
-
-                RespBody::ApiVer(ApiVerRespBody 
-                    {error_code, api_keys, throttle_time_ms: 0, tag_buffer: 0}
-                )
-            },
-            _ => RespBody::Other(OtherRespBody{
-                error_code
-            }),
-        };
-
-        Self {
-            size,
-            correlation_id,
-            hdr_ver: 0,
-            body
-        }
-    }
-
     fn new_api_versions(correlation_id: u32, error_code: u16) -> Self {
         let body = {
             let mut api_keys = Vec::new();
@@ -505,8 +468,8 @@ impl Display for DescribeTopicPartitionsRespBody {
         let mut body_bytes = Vec::<u8>::new();
         self.to_bytes(&mut body_bytes);
 
-        let mut start = 0;
-        let mut end = 4;
+        let start = 0;
+        let end = 4;
         let tmp_bytes = body_bytes.get(start..end).ok_or(std::fmt::Error)?;
         let _ = writeln!(f, "{tmp_bytes:?}\t\t//throtle: {}", self.throttle_time_ms);
         for t in &self.topics {
@@ -726,7 +689,7 @@ impl KafkaServer {
     }
 
     fn other(&self, req: &Request) -> Option<Response> {
-        let response = Response::new(0, req.header.correlation_id, 10, 0);
+        let response = Response::new_other(req.header.correlation_id, 0);
 
         /*
         let response = Response {
