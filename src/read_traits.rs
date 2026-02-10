@@ -1,3 +1,5 @@
+//#![warn(missing_debug_implementations, rust_2018_idioms, missing_docs)]
+#![warn(rust_2018_idioms )]
 #![allow(unused)]
 use std::net::{TcpListener, TcpStream};
 use std::fmt::Display;
@@ -8,10 +10,34 @@ use std::net::{ToSocketAddrs, SocketAddr};
 use log::{info, error};
 
 pub trait ReadInt: std::io::Read  {
+    fn read_u64(&mut self) -> Option<u64> {
+        let mut u64_bytes = [0_u8; 8];
+        if let Err(e) = self.read_exact(&mut u64_bytes) {
+            error!("Failed to read from TcpStream/Cursor: {e}");
+            return None;
+        }
+        let u64_num = u64::from_be_bytes(u64_bytes);
+
+        Some(u64_num)
+
+    }
+
+    fn read_i64(&mut self) -> Option<i64> {
+        let mut i64_bytes = [0_u8; 8];
+        if let Err(e) = self.read_exact(&mut i64_bytes) {
+            error!("Failed to read from TcpStream/Cursor: {e}");
+            return None;
+        }
+        let i64_num = i64::from_be_bytes(i64_bytes);
+
+        Some(i64_num)
+
+    }
+
     fn read_i32(&mut self) -> Option<i32> {
         let mut i32_bytes = [0_u8; 4];
         if let Err(e) = self.read_exact(&mut i32_bytes) {
-            error!("Failed to read from TcpStream: {e}");
+            error!("Failed to read from TcpStream/Cursor: {e}");
             return None;
         }
         let i32_num = i32::from_be_bytes(i32_bytes);
@@ -22,7 +48,7 @@ pub trait ReadInt: std::io::Read  {
     fn read_u32(&mut self) -> Option<u32> {
         let mut u32_bytes = [0_u8; 4];
         if let Err(e) = self.read_exact(&mut u32_bytes) {
-            error!("Failed to read from TcpStream: {e}");
+            error!("Failed to read from TcpStream/Cursor: {e}");
             return None;
         }
         let u32_num = u32::from_be_bytes(u32_bytes);
@@ -30,10 +56,21 @@ pub trait ReadInt: std::io::Read  {
         Some(u32_num)
     }
 
+    fn read_i16(&mut self) -> Option<i16> {
+        let mut i16_bytes = [0_u8; 2];
+        if let Err(e) = self.read_exact(&mut i16_bytes) {
+            error!("Failed to read from TcpStream/Cursor: {e}");
+            return None;
+        }
+        let i16_num = i16::from_be_bytes(i16_bytes);
+
+        Some(i16_num)
+    }
+
     fn read_u16(&mut self) -> Option<u16> {
         let mut u16_bytes = [0_u8; 2];
         if let Err(e) = self.read_exact(&mut u16_bytes) {
-            error!("Failed to read from TcpStream: {e}");
+            error!("Failed to read from TcpStream/Cursor: {e}");
             return None;
         }
         let u16_num = u16::from_be_bytes(u16_bytes);
@@ -41,10 +78,21 @@ pub trait ReadInt: std::io::Read  {
         Some(u16_num)
     }
 
+    fn read_i8(&mut self) -> Option<i8> {
+        let mut i8_bytes = [0_u8; 1];
+        if let Err(e) = self.read_exact(&mut i8_bytes) {
+            error!("Failed to read from TcpStream/Cursor: {e}");
+            return None;
+        }
+        let i8_num = i8::from_be_bytes(i8_bytes);
+
+        Some(i8_num)
+    }
+
     fn read_u8(&mut self) -> Option<u8> {
         let mut u8_bytes = [0_u8; 1];
         if let Err(e) = self.read_exact(&mut u8_bytes) {
-            error!("Failed to read from TcpStream: {e}");
+            error!("Failed to read from TcpStream/Cursor: {e}");
             return None;
         }
         let u8_num = u8::from_be_bytes(u8_bytes);
@@ -96,7 +144,11 @@ pub trait ReadString: std::io::Read + ReadInt {
 impl ReadInt for TcpStream {}
 impl ReadString for TcpStream {}
 
-type CursorVec = Cursor<Vec<u8>>;
+pub type CursorVec = Cursor<Vec<u8>>;
+pub type CursorVecRef<'a> = Cursor<&'a Vec<u8>>;
 
 impl  ReadInt for CursorVec {}
 impl ReadString for CursorVec {}
+
+impl  ReadInt for CursorVecRef<'_> {}
+impl ReadString for CursorVecRef<'_> {}

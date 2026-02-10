@@ -5,11 +5,57 @@ use std::fmt;
 use std::io::{Read, Write, Cursor};
 use std::net::{ToSocketAddrs, SocketAddr};
 
-use log::{info, error};
+use std::fs::OpenOptions;
+
+use log::{trace, info, error};
+
+use hxdmp::hexdump;
+use chrono::DateTime;
+
+use crate::read_traits::{ReadInt, ReadString};
 
 use crate::request::{Request, ReqBody};
 use crate::response::Response;
 
+use crate::metadata::{read_bin_file, RecordBatch, KafkaRecord, TopicRecord};
+use crate::metadata::KafkaRecord::Topic;
+
+fn read_file(file_name: &str) -> Option<String> {
+    let mut f = match OpenOptions::new()
+                .read(true)
+                .open(file_name) {
+        Ok(f) => f,
+        Err(e) => {
+            println!("Failed to open {file_name}");
+            return None;
+        },
+    };
+    let mut buf = String::new();
+    if let Err(e) = f.read_to_string(&mut buf) {
+        println!("Failed to read contents of {file_name}: {e}");
+        return None;
+    }
+
+    Some(buf)
+}
+
+
+fn log_dir() -> Option<String> {
+    let file_arg = std::env::args().nth(1)?;
+
+    let buf = read_file(&file_arg)?;
+
+    let log_dir = buf.lines()
+        .filter(|line| line.starts_with("log.dirs="))
+        .filter_map(|line| line.strip_prefix("log.dirs="))
+        .map(|dir_value| dir_value.to_string())
+        .next();
+
+   log_dir 
+}
+
+
+#[derive(Debug)]
 pub struct KafkaListener {
     pub sock_addr: SocketAddr,
     pub listener: TcpListener,
@@ -29,14 +75,48 @@ impl KafkaListener {
                  return None;
              }
          };
-
         Some(Self{sock_addr, listener})
     }
 
+    fn read_metadata(&self) -> Option<(Vec<u8>, Vec<RecordBatch>)> {
+       let logdir = log_dir().unwrap_or("/tmp/kraft-combined-logs".to_string());
+
+       let log_file_name = format!("{logdir}/__cluster_metadata-0/00000000000000000000.log");
+
+
+       let Some(contents) = read_bin_file(&log_file_name) else {
+           error!("Failed to read the metadata file");
+           return None;
+       };
+
+       let mut cursor = Cursor::new(contents.clone());
+
+        let mut record_batches = Vec::new();
+        loop {
+            let record_batch = match RecordBatch::from_stream(&mut cursor) {
+                Some(b) => b,
+                None => break,
+            };
+            record_batches.push(record_batch);
+        }
+        record_batches.iter()
+            .for_each(|b| info!("{:?}: Batch: {b:?}\n", std::thread::current().id()));
+
+        Some((contents, record_batches))
+    }
+
     pub fn start(&self) {
+
         info!("Listening on {}", self.sock_addr);
         let mut handles = Vec::new();
         let mut handles_reinsert = Vec::new();
+
+        let Some((contents, record_batches)) = self.read_metadata() else {
+            error!("Failed to read metadata. Returning.");
+            return;
+        };
+
+        //std::thread::sleep(std::time::Duration::from_secs(10));
         for tcp_stream_res in self.listener.incoming() {
             info!("Received a new connection: {tcp_stream_res:?}");
             let tcp_stream = match tcp_stream_res {
@@ -47,8 +127,11 @@ impl KafkaListener {
                 }
             };
 
+            let contents = contents.clone();
+            let record_batches = record_batches.clone();
+
             let th = std::thread::spawn(move || {
-                let server = KafkaServer{};
+                let server = KafkaServer{contents, record_batches};
                 server.run(tcp_stream);
             });
 
@@ -71,11 +154,17 @@ impl KafkaListener {
 
     }
 
+
 }
 
-pub struct KafkaServer {}
+#[derive(Debug)]
+pub struct KafkaServer {
+    contents: Vec<u8>,
+    record_batches: Vec<RecordBatch>,
+}
 
 impl KafkaServer {
+
 
     fn api_versions(&self, req: &Request) -> Option<Response> {
         let mut error_code = 0;
@@ -88,32 +177,56 @@ impl KafkaServer {
         Some(response)
     }
 
+
    pub fn describe_topic_partitions(&self, req: &Request) -> Option<Response> {
        let ReqBody::DescribeTopicPartitions(desc_body) = &req.body else {
            return None;
        };
 
-       let name = match desc_body.topics.first() {
+       let req_topic_name = match desc_body.topics.first() {
            Some(t) => t,
            None => &"FICTIONAL_TOPIC".to_string(),
        };
 
+       //let (contents, record_batches) = self.read_metadata()?;
+
+       let topic_record_opt = self.record_batches.iter()
+           .map(|batch| batch.records.iter())
+           .flatten()
+           .map(|record| &record.kafka_record)
+           .filter_map(|kafka_record| match kafka_record {
+               KafkaRecord::Topic(topic_record) => Some(topic_record),
+               _ => None
+           })
+            .find(|topic_record| topic_record.name == *req_topic_name);
+
+       let topic_uuid = match topic_record_opt {
+           Some(topic_record) => topic_record.topic_uuid.clone(),
+           None => vec![0_u8;16],
+       };
+            
+        
+
+       // println!("Record-batches: {record_batches:?}");
+
+
+       let mut writer = Vec::<u8>::new();
+       if let Err(e) = hexdump(&self.contents, &mut writer) {
+           println!("Failed to create a hexdump: {e}");
+           return None;
+       }
+       trace!("contents:\n{}", String::from_utf8_lossy(&writer));
+
+
+
        let id = req.header.correlation_id;
-       let response = Response::new_describe_topic_partitions(id, 0, name);
+       let response = Response::new_describe_topic_partitions(id, 0, req_topic_name, topic_uuid);
 
        Some(response)
     }
 
     fn other(&self, req: &Request) -> Option<Response> {
         let response = Response::new_other(req.header.correlation_id, 0);
-
-        /*
-        let response = Response {
-            size: 0, 
-            correlation_id: req.correlation_id,
-            error_code: 0,
-        };
-        */
 
         Some(response)
     }
@@ -124,7 +237,7 @@ impl KafkaServer {
                  error!("Failed to read request from stream.");
                  break;
              };
-             info!("Request: {req}");
+             info!("Read request: {req}");
             
              let Some(response) = (match req.header.req_api_key {
                  18 => self.api_versions(&req),

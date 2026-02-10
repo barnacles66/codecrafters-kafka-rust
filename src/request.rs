@@ -1,3 +1,5 @@
+//#![warn(missing_debug_implementations, rust_2018_idioms, missing_docs)]
+#![warn(rust_2018_idioms, missing_debug_implementations )]
 #![allow(unused)]
 use std::net::{TcpListener, TcpStream};
 use std::fmt::Display;
@@ -11,6 +13,7 @@ use crate::read_traits::{ReadInt, ReadString};
 
 type CursorVec = Cursor<Vec<u8>>;
 
+#[derive(Debug)]
 pub struct Request {
     #[allow(unused)]
     pub size: i32,
@@ -61,13 +64,14 @@ impl Request {
 }
 
 impl Display for Request {
-    fn fmt(&self, f:&mut fmt::Formatter) -> fmt::Result {
+    fn fmt(&self, f:&mut fmt::Formatter<'_>) -> fmt::Result {
         let _ = writeln!(f, "size: {}", self.size);
         let _ = writeln!(f, "header: {}", self.header);
         writeln!(f, "body: {}", self.body)
     }
 }
 
+#[derive(Debug)]
 pub struct ReqHdr {
     pub req_api_key: u16,
     pub req_api_ver: u16,
@@ -77,7 +81,7 @@ pub struct ReqHdr {
 }
 
 impl Display for ReqHdr {
-    fn fmt(&self, f:&mut fmt::Formatter) -> fmt::Result {
+    fn fmt(&self, f:&mut fmt::Formatter<'_>) -> fmt::Result {
         let _ = write!(f, "req_api_key: {}, ", self.req_api_key);
         let _ = write!(f, "req_api_ver: {}, ", self.req_api_ver);
         let _ = write!(f, "correlation_id: {}, ", self.correlation_id);
@@ -86,6 +90,7 @@ impl Display for ReqHdr {
 
 }
 
+#[derive(Debug)]
 pub enum ReqBody {
     ApiVer(ApiVerReqBody),
     DescribeTopicPartitions(DescribeTopicPartitionsBody),
@@ -93,7 +98,7 @@ pub enum ReqBody {
 }
 
 impl Display for ReqBody {
-    fn fmt(&self, f:&mut fmt::Formatter) -> fmt::Result {
+    fn fmt(&self, f:&mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ReqBody::ApiVer(_) => write!(f, ""),
             ReqBody::DescribeTopicPartitions(b) => write!(f, "{b}"),
@@ -102,8 +107,10 @@ impl Display for ReqBody {
     }
 }
 
+#[derive(Debug)]
 pub struct ApiVerReqBody {}
 
+#[derive(Debug)]
 pub struct DescribeTopicPartitionsBody {
     pub topics: Vec<String>,
     pub partition_limit: u32,
@@ -130,10 +137,11 @@ impl DescribeTopicPartitionsBody {
 }
 
 impl Display for DescribeTopicPartitionsBody {
-    fn fmt(&self, f:&mut fmt::Formatter) -> fmt::Result {
+    fn fmt(&self, f:&mut fmt::Formatter<'_>) -> fmt::Result {
         let _ = write!(f, "topics: {:?}, ", self.topics);
         write!(f, "partition_limit: {}", self.partition_limit)
     }
 }
 
+#[derive(Debug)]
 pub struct OtherReqBody {}
