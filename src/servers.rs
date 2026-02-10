@@ -44,6 +44,7 @@ fn log_dir() -> Option<String> {
     let file_arg = std::env::args().nth(1)?;
 
     let buf = read_file(&file_arg)?;
+    info!("Properties file:\n{buf}");
 
     let log_dir = buf.lines()
         .filter(|line| line.starts_with("log.dirs="))
@@ -75,11 +76,12 @@ impl KafkaListener {
                  return None;
              }
          };
+
         Some(Self{sock_addr, listener})
     }
 
     fn read_metadata(&self) -> Option<(Vec<u8>, Vec<RecordBatch>)> {
-       let logdir = log_dir().unwrap_or("/tmp/kraft-combined-logs".to_string());
+       let logdir = log_dir()?;
 
        let log_file_name = format!("{logdir}/__cluster_metadata-0/00000000000000000000.log");
 
@@ -111,10 +113,18 @@ impl KafkaListener {
         let mut handles = Vec::new();
         let mut handles_reinsert = Vec::new();
 
+
+        let (contents, record_batches) = match self.read_metadata() {
+            Some((c, rb)) => (c, rb),
+            None => (Vec::new(), Vec::new())
+        };
+
+        /*
         let Some((contents, record_batches)) = self.read_metadata() else {
             error!("Failed to read metadata. Returning.");
             return;
         };
+        */
 
         //std::thread::sleep(std::time::Duration::from_secs(10));
         for tcp_stream_res in self.listener.incoming() {
@@ -200,9 +210,15 @@ impl KafkaServer {
            })
             .find(|topic_record| topic_record.name == *req_topic_name);
 
-       let topic_uuid = match topic_record_opt {
-           Some(topic_record) => topic_record.topic_uuid.clone(),
-           None => vec![0_u8;16],
+       let (err_code, topic_uuid) = match topic_record_opt {
+           Some(topic_record) => { 
+               info!("Found topic-record for {req_topic_name} topic.");
+               (0, topic_record.topic_uuid.clone()) 
+           },
+           None => { 
+               error!("Didn't find {req_topic_name} topic. Returning an error.");
+               (3, vec![0_u8;16])
+           },
        };
             
         
@@ -220,7 +236,7 @@ impl KafkaServer {
 
 
        let id = req.header.correlation_id;
-       let response = Response::new_describe_topic_partitions(id, 0, req_topic_name, topic_uuid);
+       let response = Response::new_describe_topic_partitions(id, err_code, req_topic_name, topic_uuid);
 
        Some(response)
     }
@@ -251,13 +267,25 @@ impl KafkaServer {
 
              
              let response_bytes = response.to_bytes();
-             info!("before-writing: {} bytes", response_bytes.len());
              if let Err(e) = tcp_stream.write_all(&response_bytes) {
                  error!("Failed to write to stream: {e}");
                  break;
              }
              info!("Wrote to the TCP stream({tcp_stream:?})");
+
+             self.print_hexdump(&response_bytes, "Response");
+
          }
 
+    }
+
+    fn print_hexdump(&self, to_dump: &[u8], header: &str) {
+       let mut writer = Vec::<u8>::new();
+       if let Err(e) = hexdump(to_dump, &mut writer) {
+           println!("Failed to create a hexdump: {e}");
+           return; 
+       }
+       let dump_string = String::from_utf8_lossy(&writer);
+       info!("{header}: ({} bytes)\n{}", to_dump.len(), dump_string);
     }
 }
