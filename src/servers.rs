@@ -192,13 +192,15 @@ impl KafkaServer {
             return None;
         };
 
-        let topics = desc_body.topics.iter()
+        let mut topics = desc_body.topics.iter()
             .map(|topic_name| {
                 let (err_code, topic_uuid) = self.err_uuid(topic_name);
                 let partitions = self.partitions(&topic_uuid);
                 ResponseTopic::new(err_code, topic_name, topic_uuid, partitions)
             })
             .collect::<Vec<ResponseTopic>>();
+
+        topics.sort_by_key(|topic| topic.name.clone());
 
         let id = req.header.correlation_id;
         

@@ -366,7 +366,7 @@ impl Display for ApiKey {
 #[derive(Debug)]
 pub struct Topic {
     err_code: u16,
-    name: String,
+    pub name: String,
     id: Vec<u8>,
     is_internal: bool,
     partitions: Vec<Partition>,
