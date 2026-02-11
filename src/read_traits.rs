@@ -1,49 +1,56 @@
 //#![warn(missing_debug_implementations, rust_2018_idioms, missing_docs)]
-#![warn(rust_2018_idioms )]
+#![warn(rust_2018_idioms)]
 #![allow(unused)]
-use std::net::{TcpListener, TcpStream};
-use std::fmt::Display;
 use std::fmt;
-use std::io::{Read, Write, Cursor};
-use std::net::{ToSocketAddrs, SocketAddr};
+use std::fmt::Display;
 use std::io::ErrorKind;
+use std::io::{Cursor, Read, Write};
+use std::net::{SocketAddr, ToSocketAddrs};
+use std::net::{TcpListener, TcpStream};
 
-use log::{info, error};
+use log::{error, info};
 
-pub trait ReadInt: std::io::Read  {
+pub trait ReadInt: std::io::Read {
     fn read_u64(&mut self) -> Option<u64> {
         let mut u64_bytes = [0_u8; 8];
         if let Err(e) = self.read_exact(&mut u64_bytes) {
             if e.kind() != ErrorKind::UnexpectedEof {
-                error!("Failed to read u64 from TcpStream/Cursor: {e}, {:?}", e.kind());
+                error!(
+                    "Failed to read u64 from TcpStream/Cursor: {e}, {:?}",
+                    e.kind()
+                );
             }
             return None;
         }
         let u64_num = u64::from_be_bytes(u64_bytes);
 
         Some(u64_num)
-
     }
 
     fn read_i64(&mut self) -> Option<i64> {
         let mut i64_bytes = [0_u8; 8];
         if let Err(e) = self.read_exact(&mut i64_bytes) {
             if e.kind() != ErrorKind::UnexpectedEof {
-                error!("Failed to read i64 from TcpStream/Cursor: {e}, {:?}", e.kind());
+                error!(
+                    "Failed to read i64 from TcpStream/Cursor: {e}, {:?}",
+                    e.kind()
+                );
             }
             return None;
         }
         let i64_num = i64::from_be_bytes(i64_bytes);
 
         Some(i64_num)
-
     }
 
     fn read_i32(&mut self) -> Option<i32> {
         let mut i32_bytes = [0_u8; 4];
         if let Err(e) = self.read_exact(&mut i32_bytes) {
             if e.kind() != ErrorKind::UnexpectedEof {
-                error!("Failed to read i32 from TcpStream/Cursor: {e}, {:?}", e.kind());
+                error!(
+                    "Failed to read i32 from TcpStream/Cursor: {e}, {:?}",
+                    e.kind()
+                );
             }
             return None;
         }
@@ -56,7 +63,10 @@ pub trait ReadInt: std::io::Read  {
         let mut u32_bytes = [0_u8; 4];
         if let Err(e) = self.read_exact(&mut u32_bytes) {
             if e.kind() != ErrorKind::UnexpectedEof {
-                error!("Failed to read u32 from TcpStream/Cursor: {e}, {:?}", e.kind());
+                error!(
+                    "Failed to read u32 from TcpStream/Cursor: {e}, {:?}",
+                    e.kind()
+                );
             }
             return None;
         }
@@ -69,7 +79,10 @@ pub trait ReadInt: std::io::Read  {
         let mut i16_bytes = [0_u8; 2];
         if let Err(e) = self.read_exact(&mut i16_bytes) {
             if e.kind() != ErrorKind::UnexpectedEof {
-                error!("Failed to read i16 from TcpStream/Cursor: {e}, {:?}", e.kind());
+                error!(
+                    "Failed to read i16 from TcpStream/Cursor: {e}, {:?}",
+                    e.kind()
+                );
             }
             return None;
         }
@@ -82,7 +95,10 @@ pub trait ReadInt: std::io::Read  {
         let mut u16_bytes = [0_u8; 2];
         if let Err(e) = self.read_exact(&mut u16_bytes) {
             if e.kind() != ErrorKind::UnexpectedEof {
-                error!("Failed to read u16 from TcpStream/Cursor: {e}, {:?}", e.kind());
+                error!(
+                    "Failed to read u16 from TcpStream/Cursor: {e}, {:?}",
+                    e.kind()
+                );
             }
             return None;
         }
@@ -95,7 +111,10 @@ pub trait ReadInt: std::io::Read  {
         let mut i8_bytes = [0_u8; 1];
         if let Err(e) = self.read_exact(&mut i8_bytes) {
             if e.kind() != ErrorKind::UnexpectedEof {
-                error!("Failed to read i8 from TcpStream/Cursor: {e}, {:?}", e.kind());
+                error!(
+                    "Failed to read i8 from TcpStream/Cursor: {e}, {:?}",
+                    e.kind()
+                );
             }
             return None;
         }
@@ -108,7 +127,10 @@ pub trait ReadInt: std::io::Read  {
         let mut u8_bytes = [0_u8; 1];
         if let Err(e) = self.read_exact(&mut u8_bytes) {
             if e.kind() != ErrorKind::UnexpectedEof {
-                error!("Failed to read u8 from TcpStream/Cursor: {e}, {:?}", e.kind());
+                error!(
+                    "Failed to read u8 from TcpStream/Cursor: {e}, {:?}",
+                    e.kind()
+                );
             }
             return None;
         }
@@ -168,8 +190,8 @@ impl ReadString for TcpStream {}
 pub type CursorVec = Cursor<Vec<u8>>;
 pub type CursorVecRef<'a> = Cursor<&'a Vec<u8>>;
 
-impl  ReadInt for CursorVec {}
+impl ReadInt for CursorVec {}
 impl ReadString for CursorVec {}
 
-impl  ReadInt for CursorVecRef<'_> {}
+impl ReadInt for CursorVecRef<'_> {}
 impl ReadString for CursorVecRef<'_> {}

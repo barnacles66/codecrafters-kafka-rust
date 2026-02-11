@@ -1,14 +1,15 @@
 //#![warn(missing_debug_implementations, rust_2018_idioms, missing_docs)]
-#![warn(rust_2018_idioms, missing_debug_implementations )]
+#![warn(rust_2018_idioms, missing_debug_implementations)]
 #![allow(unused)]
-use std::net::{TcpListener, TcpStream};
-use std::fmt::Display;
 use std::fmt;
-use std::io::{Read, Write, Cursor};
-use std::net::{ToSocketAddrs, SocketAddr};
+use std::fmt::Display;
+use std::io::{Cursor, Read, Write};
+use std::net::{SocketAddr, ToSocketAddrs};
+use std::net::{TcpListener, TcpStream};
 
-use log::{info, error};
+use log::{error, info};
 
+use crate::metadata::print_hexdump;
 use crate::read_traits::{ReadInt, ReadString};
 
 type CursorVec = Cursor<Vec<u8>>;
@@ -21,19 +22,18 @@ pub struct Request {
     pub header: ReqHdr,
     #[allow(unused)]
     pub body: ReqBody,
-    
 }
 
 impl Request {
     pub fn from_stream(stream: &mut TcpStream) -> Option<Self> {
-
         let size = stream.read_i32()?;
         let mut req_bytes = vec![0_u8; size as usize];
         if let Err(e) = stream.read_exact(&mut req_bytes) {
             println!("Failed to read the request of size({size}): {e}");
             return None;
         }
-    
+        print_hexdump(&req_bytes, "Request");
+
         let mut cursor = Cursor::new(req_bytes);
 
         let req_api_key = cursor.read_u16()?;
@@ -54,17 +54,17 @@ impl Request {
             75 => {
                 let desc = DescribeTopicPartitionsBody::from_stream(&mut cursor)?;
                 ReqBody::DescribeTopicPartitions(desc)
-            },
+            }
             18 => ReqBody::ApiVer(ApiVerReqBody {}),
-            _ => ReqBody::Other(OtherReqBody{})
+            _ => ReqBody::Other(OtherReqBody {}),
         };
 
-        Some(Self{size, header, body})
+        Some(Self { size, header, body })
     }
 }
 
 impl Display for Request {
-    fn fmt(&self, f:&mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let _ = writeln!(f, "size: {}", self.size);
         let _ = writeln!(f, "header: {}", self.header);
         writeln!(f, "body: {}", self.body)
@@ -81,13 +81,12 @@ pub struct ReqHdr {
 }
 
 impl Display for ReqHdr {
-    fn fmt(&self, f:&mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let _ = write!(f, "req_api_key: {}, ", self.req_api_key);
         let _ = write!(f, "req_api_ver: {}, ", self.req_api_ver);
         let _ = write!(f, "correlation_id: {}, ", self.correlation_id);
         write!(f, "client_id: {}", self.client_id)
     }
-
 }
 
 #[derive(Debug)]
@@ -98,7 +97,7 @@ pub enum ReqBody {
 }
 
 impl Display for ReqBody {
-    fn fmt(&self, f:&mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ReqBody::ApiVer(_) => write!(f, ""),
             ReqBody::DescribeTopicPartitions(b) => write!(f, "{b}"),
@@ -118,7 +117,6 @@ pub struct DescribeTopicPartitionsBody {
 
 impl DescribeTopicPartitionsBody {
     fn from_stream(cursor: &mut CursorVec) -> Option<Self> {
-
         let mut topics = Vec::new();
         let n_topics = cursor.read_u8()? - 1;
         for _ in 0..n_topics {
@@ -128,16 +126,18 @@ impl DescribeTopicPartitionsBody {
         }
 
         let partition_limit = cursor.read_u32()?;
-        let _discard = cursor.read_u8()?; 
+        let _discard = cursor.read_u8()?;
         let _tag = cursor.read_u8()?;
 
-        Some(Self {topics, partition_limit})
+        Some(Self {
+            topics,
+            partition_limit,
+        })
     }
-
 }
 
 impl Display for DescribeTopicPartitionsBody {
-    fn fmt(&self, f:&mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let _ = write!(f, "topics: {:?}, ", self.topics);
         write!(f, "partition_limit: {}", self.partition_limit)
     }

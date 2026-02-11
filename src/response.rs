@@ -1,24 +1,26 @@
 //#![warn(missing_debug_implementations, rust_2018_idioms, missing_docs)]
 #![warn(rust_2018_idioms, missing_debug_implementations)]
 #![allow(unused)]
-use std::net::{TcpListener, TcpStream};
-use std::fmt::Display;
 use std::fmt;
-use std::io::{Read, Write, Cursor};
-use std::net::{ToSocketAddrs, SocketAddr};
+use std::fmt::Display;
+use std::io::{Cursor, Read, Write};
+use std::net::{SocketAddr, ToSocketAddrs};
+use std::net::{TcpListener, TcpStream};
 
-use log::{info, error};
+use log::{error, info};
 
 use std::any::type_name;
 
 use function_name::named;
+
+use crate::metadata::PartitionRecord;
 
 #[derive(Debug)]
 pub struct Response {
     size: i32,
     correlation_id: u32,
     hdr_ver: u8,
-    body: RespBody
+    body: RespBody,
 }
 
 impl Response {
@@ -42,30 +44,36 @@ impl Response {
             };
             api_keys.push(api_key);
 
-            RespBody::ApiVer(ApiVerRespBody 
-                {error_code, api_keys, throttle_time_ms: 0, tag_buffer: 0}
-            )
+            RespBody::ApiVer(ApiVerRespBody {
+                error_code,
+                api_keys,
+                throttle_time_ms: 0,
+                tag_buffer: 0,
+            })
         };
         Self {
             size: 0,
             correlation_id,
             hdr_ver: 0,
-            body
+            body,
         }
     }
 
     pub fn new_describe_topic_partitions(
-        correlation_id: u32, 
-        topic_err_code: u16, 
+        correlation_id: u32,
+        topic_err_code: u16,
         topic_name: &str,
-        topic_uuid: Vec<u8>) -> Self {
-        let desc_body = DescribeTopicPartitionsRespBody::new(topic_err_code, topic_name, topic_uuid);
+        topic_uuid: Vec<u8>,
+        partitions: Vec<PartitionRecord>,
+    ) -> Self {
+        let desc_body =
+            DescribeTopicPartitionsRespBody::new(topic_err_code, topic_name, topic_uuid, partitions);
         let body = RespBody::DescribeTopicPartitions(desc_body);
         Self {
             size: 0,
             correlation_id,
             hdr_ver: 1,
-            body
+            body,
         }
     }
 
@@ -76,10 +84,9 @@ impl Response {
             size,
             correlation_id,
             hdr_ver: 0,
-            body
+            body,
         }
     }
-
 
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut response = Vec::<u8>::new();
@@ -91,7 +98,7 @@ impl Response {
             let _ = response.write(&tag.to_be_bytes());
         }
 
-        self.body.to_bytes(&mut response); 
+        self.body.to_bytes(&mut response);
 
         //info!("res-len: {}", response.len());
 
@@ -107,19 +114,22 @@ impl Response {
 }
 
 impl Display for Response {
-    fn fmt(&self, f:&mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let rbytes = self.to_bytes();
-        let sz_bytes = rbytes.get(0..4).ok_or(std::fmt::Error{})?;
+        let sz_bytes = rbytes.get(0..4).ok_or(std::fmt::Error {})?;
         let _ = writeln!(f, "{sz_bytes:?}\t//message size: {}", self.size);
 
-        let corr_bytes = rbytes.get(4..8).ok_or(std::fmt::Error{})?;
-        let _ = writeln!(f, "{corr_bytes:?}\t//correlation_id: {}", self.correlation_id);
+        let corr_bytes = rbytes.get(4..8).ok_or(std::fmt::Error {})?;
+        let _ = writeln!(
+            f,
+            "{corr_bytes:?}\t//correlation_id: {}",
+            self.correlation_id
+        );
 
         write!(f, "{}", self.body)
 
-
         /*
-        let mut s = format!("Response (size: {}, correlation_id: {}, body: {})", 
+        let mut s = format!("Response (size: {}, correlation_id: {}, body: {})",
             self.size,  self.correlation_id, self.body);
         s += "bytes:\n";
         for ch in bytes.chunks_exact(4) {
@@ -135,24 +145,32 @@ impl Display for Response {
 pub enum RespBody {
     ApiVer(ApiVerRespBody),
     DescribeTopicPartitions(DescribeTopicPartitionsRespBody),
-    Other(OtherRespBody)
+    Other(OtherRespBody),
 }
 
 impl RespBody {
     fn to_bytes(&self, write_to: &mut Vec<u8>) {
         match self {
-            RespBody::ApiVer(b) => {b.to_bytes(write_to);},
-            RespBody::DescribeTopicPartitions(b) => {b.to_bytes(write_to);},
-            RespBody::Other(b) => {b.to_bytes(write_to);},
+            RespBody::ApiVer(b) => {
+                b.to_bytes(write_to);
+            }
+            RespBody::DescribeTopicPartitions(b) => {
+                b.to_bytes(write_to);
+            }
+            RespBody::Other(b) => {
+                b.to_bytes(write_to);
+            }
         }
     }
 }
 
 impl Display for RespBody {
-    fn fmt(&self, f:&mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             RespBody::ApiVer(b) => write!(f, "{b}"),
-            RespBody::DescribeTopicPartitions(b) => {write!(f, "{b}")},
+            RespBody::DescribeTopicPartitions(b) => {
+                write!(f, "{b}")
+            }
             RespBody::Other(b) => write!(f, "{b}"),
         }
     }
@@ -163,11 +181,11 @@ pub struct ApiVerRespBody {
     pub error_code: u16,
     pub api_keys: Vec<ApiKey>,
     pub throttle_time_ms: u32,
-    pub tag_buffer: u8
+    pub tag_buffer: u8,
 }
 
 impl Display for ApiVerRespBody {
-    fn fmt(&self, f:&mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut body_bytes = Vec::<u8>::new();
         self.to_bytes(&mut body_bytes);
 
@@ -179,12 +197,16 @@ impl Display for ApiVerRespBody {
         start = end;
         end += 1;
         let tmp_bytes = body_bytes.get(start..end).ok_or(std::fmt::Error)?;
-        let _ = writeln!(f, "{tmp_bytes:?}\t\t\t//api_keys array length: {}", self.api_keys.len());
+        let _ = writeln!(
+            f,
+            "{tmp_bytes:?}\t\t\t//api_keys array length: {}",
+            self.api_keys.len()
+        );
 
         for k in &self.api_keys {
             let _ = write!(f, "{k}");
         }
-        end += 7*self.api_keys.len();
+        end += 7 * self.api_keys.len();
 
         start = end;
         end += 4;
@@ -221,9 +243,14 @@ pub struct DescribeTopicPartitionsRespBody {
 }
 
 impl DescribeTopicPartitionsRespBody {
-    fn new(topic_err_code: u16, topic_name: &str, topic_uuid: Vec<u8>) -> Self {
+    fn new(
+        topic_err_code: u16, 
+        topic_name: &str, 
+        topic_uuid: Vec<u8>, 
+        partitions: Vec<PartitionRecord>
+        ) -> Self {
         let throttle_time_ms = 0;
-        let topics = vec![Topic::new(topic_err_code, topic_name, topic_uuid)];
+        let topics = vec![Topic::new(topic_err_code, topic_name, topic_uuid, partitions)];
         Self {
             throttle_time_ms,
             topics,
@@ -235,7 +262,7 @@ impl DescribeTopicPartitionsRespBody {
         //info!("{}:{}: write_to: {write_to:?}", type_name::<Self>(), function_name!());
         let _ = write_to.write(&self.throttle_time_ms.to_be_bytes());
 
-        let len = self.topics.len() as u8 + 1  ;
+        let len = self.topics.len() as u8 + 1;
         //println!("topics-len: {len}");
         let _ = write_to.write(&len.to_be_bytes());
         for t in &self.topics {
@@ -252,7 +279,7 @@ impl DescribeTopicPartitionsRespBody {
 }
 
 impl Display for DescribeTopicPartitionsRespBody {
-    fn fmt(&self, f:&mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut body_bytes = Vec::<u8>::new();
         self.to_bytes(&mut body_bytes);
 
@@ -280,7 +307,7 @@ impl OtherRespBody {
 }
 
 impl Display for OtherRespBody {
-    fn fmt(&self, f:&mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "OtherRespBody(error_code: {})", self.error_code)
     }
 }
@@ -303,7 +330,7 @@ impl ApiKey {
 }
 
 impl Display for ApiKey {
-    fn fmt(&self, f:&mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut key_bytes = Vec::<u8>::new();
         self.to_bytes(&mut key_bytes);
 
@@ -335,16 +362,22 @@ pub struct Topic {
     name: String,
     id: Vec<u8>,
     is_internal: bool,
-    partitions: Vec<Partition>, 
+    partitions: Vec<Partition>,
     operations: u32,
 }
 
 impl Topic {
-    fn new(topic_err_code: u16, topic_name: &str, topic_uuid: Vec<u8>) -> Self {
-        let partitions = match topic_err_code {
-            0 => vec![Partition::new()],
-            _ => vec![],
-        };
+    fn new(
+        topic_err_code: u16, 
+        topic_name: &str, 
+        topic_uuid: Vec<u8>, 
+        partition_records: Vec<PartitionRecord>
+        ) -> Self {
+
+        let partitions = partition_records.into_iter()
+            .map(|record| Partition::from(record))
+            .collect::<Vec<Partition>>();
+
         Self {
             err_code: topic_err_code,
             name: topic_name.to_string(),
@@ -381,11 +414,10 @@ impl Topic {
         let _ = write_to.write(&tag.to_be_bytes());
         //info!("response-topic-bytes: {write_to:?}");
     }
-
 }
 
 impl Display for Topic {
-    fn fmt(&self, f:&mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "topic-display-not-impl")
     }
 }
@@ -403,6 +435,23 @@ struct Partition {
     offline_replicas: Vec<u32>,
 }
 
+impl From<PartitionRecord> for Partition {
+    fn from(record: PartitionRecord) -> Self {
+        Self {
+            err_code: 0,
+            partition_index: record.partition_id,
+            leader_id: record.leader,
+            leader_epoch: record.leader_epoch,
+            replica_nodes: record.replica_array,
+            isr_nodes: record.in_sync_replica_array,
+            eligible_leader_replicas: Vec::new(),
+            last_known_esr: Vec::new(),
+            offline_replicas: Vec::new(),
+        }
+    }
+
+}
+
 impl Partition {
     fn new() -> Self {
         Self {
@@ -415,8 +464,6 @@ impl Partition {
             eligible_leader_replicas: Vec::new(),
             last_known_esr: Vec::new(),
             offline_replicas: Vec::new(),
-
-
         }
     }
 
@@ -428,7 +475,7 @@ impl Partition {
 
         let len = self.replica_nodes.len() as u8 + 1;
         let _ = write_to.write(&len.to_be_bytes());
-        for rnode  in self.replica_nodes.iter() {
+        for rnode in self.replica_nodes.iter() {
             let _ = write_to.write(&rnode.to_be_bytes());
         }
 
@@ -460,7 +507,6 @@ impl Partition {
         let _ = write_to.write(&tag.to_be_bytes());
     }
 }
-
 
 //#[derive(Debug)]
 //struct Partition {} /* TODO */

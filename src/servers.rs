@@ -1,34 +1,33 @@
 #![allow(unused)]
-use std::net::{TcpListener, TcpStream};
-use std::fmt::Display;
 use std::fmt;
-use std::io::{Read, Write, Cursor};
-use std::net::{ToSocketAddrs, SocketAddr};
+use std::fmt::Display;
+use std::io::{Cursor, Read, Write};
+use std::net::{SocketAddr, ToSocketAddrs};
+use std::net::{TcpListener, TcpStream};
 
 use std::fs::OpenOptions;
 
-use log::{trace, info, error};
+use log::{error, info, trace};
 
-use hxdmp::hexdump;
 use chrono::DateTime;
 
 use crate::read_traits::{ReadInt, ReadString};
 
-use crate::request::{Request, ReqBody};
+use crate::request::{ReqBody, Request};
 use crate::response::Response;
 
-use crate::metadata::{read_bin_file, RecordBatch, KafkaRecord, TopicRecord};
 use crate::metadata::KafkaRecord::Topic;
+use crate::metadata::{
+    KafkaRecord, PartitionRecord, RecordBatch, TopicRecord, print_hexdump, read_bin_file,
+};
 
 fn read_file(file_name: &str) -> Option<String> {
-    let mut f = match OpenOptions::new()
-                .read(true)
-                .open(file_name) {
+    let mut f = match OpenOptions::new().read(true).open(file_name) {
         Ok(f) => f,
         Err(e) => {
             println!("Failed to open {file_name}");
             return None;
-        },
+        }
     };
     let mut buf = String::new();
     if let Err(e) = f.read_to_string(&mut buf) {
@@ -39,22 +38,21 @@ fn read_file(file_name: &str) -> Option<String> {
     Some(buf)
 }
 
-
 fn log_dir() -> Option<String> {
     let file_arg = std::env::args().nth(1)?;
 
     let buf = read_file(&file_arg)?;
     info!("Properties file:\n{buf}");
 
-    let log_dir = buf.lines()
+    let log_dir = buf
+        .lines()
         .filter(|line| line.starts_with("log.dirs="))
         .filter_map(|line| line.strip_prefix("log.dirs="))
         .map(|dir_value| dir_value.to_string())
         .next();
 
-   log_dir 
+    log_dir
 }
-
 
 #[derive(Debug)]
 pub struct KafkaListener {
@@ -64,34 +62,36 @@ pub struct KafkaListener {
 
 impl KafkaListener {
     pub fn new<A>(addr: A) -> Option<Self>
-        where A: ToSocketAddrs + std::fmt::Debug
-
+    where
+        A: ToSocketAddrs + std::fmt::Debug,
     {
-        let sock_addr = addr.to_socket_addrs().ok()?.next()?; 
+        let sock_addr = addr.to_socket_addrs().ok()?.next()?;
 
         let listener = match TcpListener::bind(sock_addr) {
-             Ok(l) => l,
-             Err(e) => {
-                 error!("Failed to bind to {:?}: {e}", sock_addr);
-                 return None;
-             }
-         };
+            Ok(l) => l,
+            Err(e) => {
+                error!("Failed to bind to {:?}: {e}", sock_addr);
+                return None;
+            }
+        };
 
-        Some(Self{sock_addr, listener})
+        Some(Self {
+            sock_addr,
+            listener,
+        })
     }
 
     fn read_metadata(&self) -> Option<(Vec<u8>, Vec<RecordBatch>)> {
-       let logdir = log_dir()?;
+        let logdir = log_dir()?;
 
-       let log_file_name = format!("{logdir}/__cluster_metadata-0/00000000000000000000.log");
+        let log_file_name = format!("{logdir}/__cluster_metadata-0/00000000000000000000.log");
 
+        let Some(contents) = read_bin_file(&log_file_name) else {
+            error!("Failed to read the metadata file");
+            return None;
+        };
 
-       let Some(contents) = read_bin_file(&log_file_name) else {
-           error!("Failed to read the metadata file");
-           return None;
-       };
-
-       let mut cursor = Cursor::new(contents.clone());
+        let mut cursor = Cursor::new(contents.clone());
 
         let mut record_batches = Vec::new();
         loop {
@@ -101,22 +101,23 @@ impl KafkaListener {
             };
             record_batches.push(record_batch);
         }
-        record_batches.iter()
+        //TODO: Check if cursor is empty. how: read a u8. if it works, it's not empty.
+
+        record_batches
+            .iter()
             .for_each(|b| info!("{:?}: Batch: {b:?}\n", std::thread::current().id()));
 
         Some((contents, record_batches))
     }
 
     pub fn start(&self) {
-
         info!("Listening on {}", self.sock_addr);
         let mut handles = Vec::new();
         let mut handles_reinsert = Vec::new();
 
-
         let (contents, record_batches) = match self.read_metadata() {
             Some((c, rb)) => (c, rb),
-            None => (Vec::new(), Vec::new())
+            None => (Vec::new(), Vec::new()),
         };
 
         /*
@@ -130,7 +131,7 @@ impl KafkaListener {
         for tcp_stream_res in self.listener.incoming() {
             info!("Received a new connection: {tcp_stream_res:?}");
             let tcp_stream = match tcp_stream_res {
-                Ok(stream) => stream, 
+                Ok(stream) => stream,
                 Err(e) => {
                     error!("error: {e}");
                     continue;
@@ -141,7 +142,10 @@ impl KafkaListener {
             let record_batches = record_batches.clone();
 
             let th = std::thread::spawn(move || {
-                let server = KafkaServer{contents, record_batches};
+                let server = KafkaServer {
+                    contents,
+                    record_batches,
+                };
                 server.run(tcp_stream);
             });
 
@@ -158,13 +162,8 @@ impl KafkaListener {
             while let Some(th) = handles_reinsert.pop() {
                 handles.push(th);
             }
-
-
-         }
-
+        }
     }
-
-
 }
 
 #[derive(Debug)]
@@ -174,71 +173,85 @@ pub struct KafkaServer {
 }
 
 impl KafkaServer {
-
-
     fn api_versions(&self, req: &Request) -> Option<Response> {
         let mut error_code = 0;
         if req.header.req_api_ver > 4 {
             error_code = 35;
-        } 
+        }
 
         let response = Response::new_api_versions(req.header.correlation_id, error_code);
 
         Some(response)
     }
 
+    pub fn describe_topic_partitions(&self, req: &Request) -> Option<Response> {
+        print_hexdump(&self.contents, "Contents");
 
-   pub fn describe_topic_partitions(&self, req: &Request) -> Option<Response> {
-       let ReqBody::DescribeTopicPartitions(desc_body) = &req.body else {
-           return None;
-       };
+        let ReqBody::DescribeTopicPartitions(desc_body) = &req.body else {
+            return None;
+        };
 
-       let req_topic_name = match desc_body.topics.first() {
-           Some(t) => t,
-           None => &"FICTIONAL_TOPIC".to_string(),
-       };
+        let req_topic_name = match desc_body.topics.first() {
+            Some(t) => t,
+            None => &"FICTIONAL_TOPIC".to_string(),
+        };
 
-       //let (contents, record_batches) = self.read_metadata()?;
+        let (err_code, topic_uuid) = self.err_uuid(req_topic_name);
+        let partitions = self.partitions(&topic_uuid);
 
-       let topic_record_opt = self.record_batches.iter()
-           .map(|batch| batch.records.iter())
-           .flatten()
-           .map(|record| &record.kafka_record)
-           .filter_map(|kafka_record| match kafka_record {
-               KafkaRecord::Topic(topic_record) => Some(topic_record),
-               _ => None
-           })
-            .find(|topic_record| topic_record.name == *req_topic_name);
+        let id = req.header.correlation_id;
+        let mut response = Response::new_describe_topic_partitions(
+            id,
+            err_code,
+            req_topic_name,
+            topic_uuid,
+            partitions,
+        );
 
-       let (err_code, topic_uuid) = match topic_record_opt {
-           Some(topic_record) => { 
-               info!("Found topic-record for {req_topic_name} topic.");
-               (0, topic_record.topic_uuid.clone()) 
-           },
-           None => { 
-               error!("Didn't find {req_topic_name} topic. Returning an error.");
-               (3, vec![0_u8;16])
-           },
-       };
-            
-        
+        Some(response)
+    }
 
-       // println!("Record-batches: {record_batches:?}");
+    fn partitions(&self, topic_uuid: &Vec<u8>) -> Vec<PartitionRecord> {
+        self.record_batches
+            .iter()
+            .map(|batch| batch.records.iter())
+            .flatten()
+            .map(|record| &record.kafka_record)
+            .filter_map(|kafka_record| match kafka_record {
+                KafkaRecord::Partition(record) if record.topic_uuid == *topic_uuid => {
+                    Some(record.clone())
+                }
+                _ => None,
+            })
+            .collect::<Vec<PartitionRecord>>()
+    }
 
+    fn err_uuid(&self, req_topic_name: &str) -> (u16, Vec<u8>) {
+        let topic_record_opt = self
+            .record_batches
+            .iter()
+            .map(|batch| batch.records.iter())
+            .flatten()
+            .map(|record| &record.kafka_record)
+            .filter_map(|kafka_record| match kafka_record {
+                KafkaRecord::Topic(topic_record) => Some(topic_record),
+                _ => None,
+            })
+            .find(|topic_record| topic_record.name == req_topic_name);
 
-       let mut writer = Vec::<u8>::new();
-       if let Err(e) = hexdump(&self.contents, &mut writer) {
-           println!("Failed to create a hexdump: {e}");
-           return None;
-       }
-       trace!("contents:\n{}", String::from_utf8_lossy(&writer));
+        let (err_code, topic_uuid) = match topic_record_opt {
+            Some(topic_record) => {
+                info!("Found topic-record for {req_topic_name} topic.");
+                (0, topic_record.topic_uuid.clone())
+            }
+            None => {
+                error!("Didn't find {req_topic_name} topic. Returning an error.");
+                (3, vec![0_u8; 16])
+            }
+        };
 
-
-
-       let id = req.header.correlation_id;
-       let response = Response::new_describe_topic_partitions(id, err_code, req_topic_name, topic_uuid);
-
-       Some(response)
+        (err_code, topic_uuid)
+        //(3, vec![0_u8;16])
     }
 
     fn other(&self, req: &Request) -> Option<Response> {
@@ -249,43 +262,30 @@ impl KafkaServer {
 
     fn run(&self, mut tcp_stream: TcpStream) {
         loop {
-             let Some(req) = Request::from_stream(&mut tcp_stream) else {
-                 error!("Failed to read request from stream.");
-                 break;
-             };
-             info!("Read request: {req}");
-            
-             let Some(response) = (match req.header.req_api_key {
-                 18 => self.api_versions(&req),
-                 75 => self.describe_topic_partitions(&req),
-                 _ => self.other(&req),
-             }) else {
-                 break;
-             };
+            let Some(req) = Request::from_stream(&mut tcp_stream) else {
+                error!("Failed to read request from stream.");
+                break;
+            };
+            info!("Read request: {req}");
 
-             info!("{response}");
+            let Some(response) = (match req.header.req_api_key {
+                18 => self.api_versions(&req),
+                75 => self.describe_topic_partitions(&req),
+                _ => self.other(&req),
+            }) else {
+                break;
+            };
 
-             
-             let response_bytes = response.to_bytes();
-             if let Err(e) = tcp_stream.write_all(&response_bytes) {
-                 error!("Failed to write to stream: {e}");
-                 break;
-             }
-             info!("Wrote to the TCP stream({tcp_stream:?})");
+            info!("{response}");
 
-             self.print_hexdump(&response_bytes, "Response");
+            let response_bytes = response.to_bytes();
+            if let Err(e) = tcp_stream.write_all(&response_bytes) {
+                error!("Failed to write to stream: {e}");
+                break;
+            }
+            info!("Wrote to the TCP stream({tcp_stream:?})");
 
-         }
-
-    }
-
-    fn print_hexdump(&self, to_dump: &[u8], header: &str) {
-       let mut writer = Vec::<u8>::new();
-       if let Err(e) = hexdump(to_dump, &mut writer) {
-           println!("Failed to create a hexdump: {e}");
-           return; 
-       }
-       let dump_string = String::from_utf8_lossy(&writer);
-       info!("{header}: ({} bytes)\n{}", to_dump.len(), dump_string);
+            print_hexdump(&response_bytes, "Response");
+        }
     }
 }

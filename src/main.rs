@@ -3,22 +3,21 @@
 
 //impl ReadInt for &mut [u8] {}
 
+pub mod metadata;
+pub mod read_traits;
 pub mod request;
 pub mod response;
 pub mod servers;
-pub mod read_traits;
-pub mod metadata;
 
 use servers::KafkaListener;
 
-
 fn main() {
     let mut clog = colog::default_builder();
-    clog.filter(None, log::LevelFilter::Info);
+    clog.filter(None, log::LevelFilter::Trace);
     clog.init();
     //colog::init();
     println!("{:?}", std::env::args());
-                
+
     let host_port = "127.0.0.1:9092";
 
     let Some(listener) = KafkaListener::new(host_port) else {
@@ -26,5 +25,4 @@ fn main() {
     };
 
     listener.start();
-    
 }
