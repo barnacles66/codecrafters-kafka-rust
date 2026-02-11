@@ -70,12 +70,6 @@ impl Response {
     pub fn new_describe_topic_partitions(
         correlation_id: u32,
         topics: Vec<Topic>,
-        /*
-        topic_err_code: u16,
-        topic_name: &str,
-        topic_uuid: Vec<u8>,
-        partitions: Vec<PartitionRecord>,
-        */
     ) -> Self {
         let desc_body =
             //DescribeTopicPartitionsRespBody::new(vec![Topic::new(topic_err_code, topic_name, topic_uuid, partitions)]);
@@ -86,6 +80,20 @@ impl Response {
             correlation_id,
             hdr_ver: 1,
             body,
+        }
+    }
+
+    pub fn new_fetch(
+        correlation_id: u32,
+        error_code: u16
+    ) -> Self {
+        let fetch_body = FetchRespBody{error_code, throttle_time_ms: 0, session_id: 0};
+        let body = RespBody::Fetch(fetch_body);
+        Self {
+            size: 0,
+            correlation_id,
+            hdr_ver: 1,
+            body
         }
     }
 
@@ -157,6 +165,7 @@ impl Display for Response {
 pub enum RespBody {
     ApiVer(ApiVerRespBody),
     DescribeTopicPartitions(DescribeTopicPartitionsRespBody),
+    Fetch(FetchRespBody),
     Other(OtherRespBody),
 }
 
@@ -169,6 +178,7 @@ impl RespBody {
             RespBody::DescribeTopicPartitions(b) => {
                 b.to_bytes(write_to);
             }
+            RespBody::Fetch(b) => { b.to_bytes(write_to); },
             RespBody::Other(b) => {
                 b.to_bytes(write_to);
             }
@@ -182,7 +192,8 @@ impl Display for RespBody {
             RespBody::ApiVer(b) => write!(f, "{b}"),
             RespBody::DescribeTopicPartitions(b) => {
                 write!(f, "{b}")
-            }
+            },
+            RespBody::Fetch(b) => write!(f, "{b}"),
             RespBody::Other(b) => write!(f, "{b}"),
         }
     }
@@ -324,6 +335,32 @@ impl OtherRespBody {
 impl Display for OtherRespBody {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "OtherRespBody(error_code: {})", self.error_code)
+    }
+}
+
+#[derive(Debug)]
+pub struct FetchRespBody {
+    pub error_code: u16,
+    pub throttle_time_ms: u32,
+    pub session_id: u32,
+}
+
+impl FetchRespBody {
+    fn to_bytes(&self, write_to: &mut Vec<u8>) {
+        let _ = write_to.write(&self.error_code.to_be_bytes());
+        let _ = write_to.write(&self.throttle_time_ms.to_be_bytes());
+        let _ = write_to.write(&self.session_id.to_be_bytes());
+        let length = 1_u8;
+        let _ = write_to.write(&length.to_be_bytes());
+        let tag = 0_u8;
+        let _ = write_to.write(&tag.to_be_bytes());
+    }
+}
+
+impl Display for FetchRespBody {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "FetchRespBody(error_code: {}, throttle: {}, session_id: {})", 
+            self.error_code, self.throttle_time_ms, self.session_id)
     }
 }
 

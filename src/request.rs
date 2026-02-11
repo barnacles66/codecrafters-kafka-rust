@@ -56,6 +56,7 @@ impl Request {
                 ReqBody::DescribeTopicPartitions(desc)
             }
             18 => ReqBody::ApiVer(ApiVerReqBody {}),
+            1 => ReqBody::Fetch(FetchReqBody{}),
             _ => ReqBody::Other(OtherReqBody {}),
         };
 
@@ -93,6 +94,7 @@ impl Display for ReqHdr {
 pub enum ReqBody {
     ApiVer(ApiVerReqBody),
     DescribeTopicPartitions(DescribeTopicPartitionsBody),
+    Fetch(FetchReqBody),
     Other(OtherReqBody),
 }
 
@@ -101,6 +103,7 @@ impl Display for ReqBody {
         match self {
             ReqBody::ApiVer(_) => write!(f, ""),
             ReqBody::DescribeTopicPartitions(b) => write!(f, "{b}"),
+            ReqBody::Fetch(_) => write!(f, ""),
             ReqBody::Other(_) => write!(f, ""),
         }
     }
@@ -142,6 +145,9 @@ impl Display for DescribeTopicPartitionsBody {
         write!(f, "partition_limit: {}", self.partition_limit)
     }
 }
+
+#[derive(Debug)]
+pub struct FetchReqBody {}
 
 #[derive(Debug)]
 pub struct OtherReqBody {}

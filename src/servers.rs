@@ -209,6 +209,18 @@ impl KafkaServer {
         Some(response)
     }
 
+    pub fn fetch(&self, req: &Request) -> Option<Response> {
+        let response = Response::new_fetch(req.header.correlation_id, 0);
+
+        Some(response)
+    }
+
+    fn other(&self, req: &Request) -> Option<Response> {
+        let response = Response::new_other(req.header.correlation_id, 0);
+
+        Some(response)
+    }
+
     fn partitions(&self, topic_uuid: &Vec<u8>) -> Vec<PartitionRecord> {
         self.record_batches
             .iter()
@@ -252,12 +264,6 @@ impl KafkaServer {
         //(3, vec![0_u8;16])
     }
 
-    fn other(&self, req: &Request) -> Option<Response> {
-        let response = Response::new_other(req.header.correlation_id, 0);
-
-        Some(response)
-    }
-
     fn run(&self, mut tcp_stream: TcpStream) {
         loop {
             let Some(req) = Request::from_stream(&mut tcp_stream) else {
@@ -269,8 +275,10 @@ impl KafkaServer {
             let Some(response) = (match req.header.req_api_key {
                 18 => self.api_versions(&req),
                 75 => self.describe_topic_partitions(&req),
+                1 => self.fetch(&req),
                 _ => self.other(&req),
             }) else {
+                error!("Failed to create a response. Breaking out of server main loop!");
                 break;
             };
 
