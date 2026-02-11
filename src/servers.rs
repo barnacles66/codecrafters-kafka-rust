@@ -15,6 +15,7 @@ use crate::read_traits::{ReadInt, ReadString};
 
 use crate::request::{ReqBody, Request};
 use crate::response::Response;
+use crate::response::Topic as ResponseTopic;
 
 use crate::metadata::KafkaRecord::Topic;
 use crate::metadata::{
@@ -191,22 +192,17 @@ impl KafkaServer {
             return None;
         };
 
-        let req_topic_name = match desc_body.topics.first() {
-            Some(t) => t,
-            None => &"FICTIONAL_TOPIC".to_string(),
-        };
-
-        let (err_code, topic_uuid) = self.err_uuid(req_topic_name);
-        let partitions = self.partitions(&topic_uuid);
+        let topics = desc_body.topics.iter()
+            .map(|topic_name| {
+                let (err_code, topic_uuid) = self.err_uuid(topic_name);
+                let partitions = self.partitions(&topic_uuid);
+                ResponseTopic::new(err_code, topic_name, topic_uuid, partitions)
+            })
+            .collect::<Vec<ResponseTopic>>();
 
         let id = req.header.correlation_id;
-        let mut response = Response::new_describe_topic_partitions(
-            id,
-            err_code,
-            req_topic_name,
-            topic_uuid,
-            partitions,
-        );
+        
+        let response = Response::new_describe_topic_partitions(id, topics);
 
         Some(response)
     }

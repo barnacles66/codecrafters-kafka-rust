@@ -61,13 +61,17 @@ impl Response {
 
     pub fn new_describe_topic_partitions(
         correlation_id: u32,
+        topics: Vec<Topic>,
+        /*
         topic_err_code: u16,
         topic_name: &str,
         topic_uuid: Vec<u8>,
         partitions: Vec<PartitionRecord>,
+        */
     ) -> Self {
         let desc_body =
-            DescribeTopicPartitionsRespBody::new(topic_err_code, topic_name, topic_uuid, partitions);
+            //DescribeTopicPartitionsRespBody::new(vec![Topic::new(topic_err_code, topic_name, topic_uuid, partitions)]);
+            DescribeTopicPartitionsRespBody::new(topics);
         let body = RespBody::DescribeTopicPartitions(desc_body);
         Self {
             size: 0,
@@ -244,13 +248,16 @@ pub struct DescribeTopicPartitionsRespBody {
 
 impl DescribeTopicPartitionsRespBody {
     fn new(
+        topics: Vec<Topic>,
+        /*
         topic_err_code: u16, 
         topic_name: &str, 
         topic_uuid: Vec<u8>, 
         partitions: Vec<PartitionRecord>
+        */
         ) -> Self {
         let throttle_time_ms = 0;
-        let topics = vec![Topic::new(topic_err_code, topic_name, topic_uuid, partitions)];
+       // let topics = vec![Topic::new(topic_err_code, topic_name, topic_uuid, partitions)];
         Self {
             throttle_time_ms,
             topics,
@@ -367,7 +374,7 @@ pub struct Topic {
 }
 
 impl Topic {
-    fn new(
+    pub fn new(
         topic_err_code: u16, 
         topic_name: &str, 
         topic_uuid: Vec<u8>, 
