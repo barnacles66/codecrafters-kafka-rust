@@ -10,7 +10,7 @@ use std::net::{TcpListener, TcpStream};
 use log::{error, info};
 
 use crate::metadata::print_hexdump;
-use crate::read_traits::{ReadInt, ReadString};
+use crate::read_traits::{ReadInt, ReadString, ReadKafkaPrimitives};
 
 type CursorVec = Cursor<Vec<u8>>;
 
@@ -26,7 +26,8 @@ pub struct Request {
 
 impl Request {
     pub fn from_stream(stream: &mut TcpStream) -> Option<Self> {
-        let size = stream.read_i32()?;
+        info!("### Request ###");
+        let size = stream.read_i32("")?;
         let mut req_bytes = vec![0_u8; size as usize];
         if let Err(e) = stream.read_exact(&mut req_bytes) {
             println!("Failed to read the request of size({size}): {e}");
@@ -36,12 +37,12 @@ impl Request {
 
         let mut cursor = Cursor::new(req_bytes);
 
-        let req_api_key = cursor.read_u16()?;
-        let req_api_ver = cursor.read_u16()?;
-        let correlation_id = cursor.read_u32()?;
+        let req_api_key = cursor.read_u16("Api Key")?;
+        let req_api_ver = cursor.read_u16("Api Version")?;
+        let correlation_id = cursor.read_u32("")?;
         let client_id = cursor.read_string()?;
 
-        let _tag = cursor.read_u8()?;
+        let _tag = cursor.read_u8("Tag buffer")?;
 
         let header = ReqHdr {
             req_api_key,
@@ -56,7 +57,10 @@ impl Request {
                 ReqBody::DescribeTopicPartitions(desc)
             }
             18 => ReqBody::ApiVer(ApiVerReqBody {}),
-            1 => ReqBody::Fetch(FetchReqBody{}),
+            1 => {
+                let fetch = FetchReqBody::from_stream(&mut cursor)?;
+                ReqBody::Fetch(fetch)
+            },
             _ => ReqBody::Other(OtherReqBody {}),
         };
 
@@ -120,17 +124,18 @@ pub struct DescribeTopicPartitionsBody {
 
 impl DescribeTopicPartitionsBody {
     fn from_stream(cursor: &mut CursorVec) -> Option<Self> {
+        info!("### DescribeTopicPartitionsBody ###");
         let mut topics = Vec::new();
-        let n_topics = cursor.read_u8()? - 1;
+        let n_topics = cursor.read_u8("n_Topics")? - 1;
         for _ in 0..n_topics {
             let topic = cursor.read_compact_string()?;
             topics.push(topic);
-            let _tag = cursor.read_u8()?;
+            let _tag = cursor.read_u8("")?;
         }
 
-        let partition_limit = cursor.read_u32()?;
-        let _discard = cursor.read_u8()?;
-        let _tag = cursor.read_u8()?;
+        let partition_limit = cursor.read_u32("")?;
+        let _discard = cursor.read_u8("")?;
+        let _tag = cursor.read_u8("")?;
 
         Some(Self {
             topics,
@@ -147,7 +152,64 @@ impl Display for DescribeTopicPartitionsBody {
 }
 
 #[derive(Debug)]
-pub struct FetchReqBody {}
+pub struct FetchReqBody {
+    max_wait_ms: u32,
+    min_bytes: u32,
+    max_bytes: u32,
+    isolation_level: u8,
+    pub session_id: u32,
+    pub session_epoch: u32,
+    pub topics: Vec<Vec<u8>>,
+}
+
+impl FetchReqBody {
+    fn from_stream(cursor: &mut CursorVec) -> Option<Self> {
+        info!("### Fetch request body ###");
+        let max_wait_ms = cursor.read_u32("Max wait ms")?;
+        let min_bytes = cursor.read_u32("Min bytes")?;
+        let max_bytes = cursor.read_u32("Max bytes")?;
+        let isolation_level = cursor.read_u8("Isolation level")?;
+        let session_id = cursor.read_u32("Session ID")?;
+        let session_epoch = cursor.read_u32("Session Epoch")?;
+        let topics_len = cursor.read_u8("n-Topics")? - 1;
+        let mut topics = Vec::new();
+        if topics_len > 0 {
+            let topic_uuid = cursor.read_uuid("Topic UUID")?;
+            topics.push(topic_uuid);
+        } 
+        //TODO read remaining part of Fetch Request body
+
+        Some(Self {
+            max_wait_ms,
+            min_bytes,
+            max_bytes,
+            isolation_level,
+            session_id,
+            session_epoch,
+            topics
+        })
+
+
+        /*
+        let mut topics = Vec::new();
+        let n_topics = cursor.read_u8()? - 1;
+        for _ in 0..n_topics {
+            let topic = cursor.read_compact_string()?;
+            topics.push(topic);
+            let _tag = cursor.read_u8()?;
+        }
+
+        let partition_limit = cursor.read_u32()?;
+        let _discard = cursor.read_u8()?;
+        let _tag = cursor.read_u8()?;
+
+        Some(Self {
+            topics,
+            partition_limit,
+        })
+        */
+    }
+}
 
 #[derive(Debug)]
 pub struct OtherReqBody {}

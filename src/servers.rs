@@ -121,14 +121,7 @@ impl KafkaListener {
             None => (Vec::new(), Vec::new()),
         };
 
-        /*
-        let Some((contents, record_batches)) = self.read_metadata() else {
-            error!("Failed to read metadata. Returning.");
-            return;
-        };
-        */
 
-        //std::thread::sleep(std::time::Duration::from_secs(10));
         for tcp_stream_res in self.listener.incoming() {
             info!("Received a new connection: {tcp_stream_res:?}");
             let tcp_stream = match tcp_stream_res {
@@ -210,7 +203,18 @@ impl KafkaServer {
     }
 
     pub fn fetch(&self, req: &Request) -> Option<Response> {
-        let response = Response::new_fetch(req.header.correlation_id, 0);
+        let ReqBody::Fetch(fetch_body) = &req.body else {
+            return None;
+        };
+        let topic_uuids = fetch_body.topics.clone();
+
+        info!("topic_uuids: {topic_uuids:?}, len: {}", topic_uuids.len());
+
+
+        let response = Response::new_fetch(
+            req.header.correlation_id, 
+            0, 
+            topic_uuids);
 
         Some(response)
     }

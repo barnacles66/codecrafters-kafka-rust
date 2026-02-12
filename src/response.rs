@@ -85,9 +85,21 @@ impl Response {
 
     pub fn new_fetch(
         correlation_id: u32,
-        error_code: u16
+        error_code: u16,
+        topic_uuids: Vec<Vec<u8>>,
     ) -> Self {
-        let fetch_body = FetchRespBody{error_code, throttle_time_ms: 0, session_id: 0};
+        //let fetch_responses = vec![FetchResponse::new(topic_uuid, 0, 100 /*Unknown topic*/)];
+        let fetch_responses = topic_uuids.into_iter()
+            .map(|topic_uuid| FetchResponse::new(topic_uuid, 0, 100))
+            .collect::<Vec<FetchResponse>>();
+
+        info!("n-fetch-responses: {}", fetch_responses.len());
+        let fetch_body = FetchRespBody{
+            error_code, 
+            throttle_time_ms: 0, 
+            session_id: 0, 
+            fetch_responses
+        };
         let body = RespBody::Fetch(fetch_body);
         Self {
             size: 0,
@@ -343,6 +355,7 @@ pub struct FetchRespBody {
     pub error_code: u16,
     pub throttle_time_ms: u32,
     pub session_id: u32,
+    pub fetch_responses: Vec<FetchResponse>,
 }
 
 impl FetchRespBody {
@@ -350,8 +363,12 @@ impl FetchRespBody {
         let _ = write_to.write(&self.error_code.to_be_bytes());
         let _ = write_to.write(&self.throttle_time_ms.to_be_bytes());
         let _ = write_to.write(&self.session_id.to_be_bytes());
-        let length = 1_u8;
+        let length = self.fetch_responses.len() as u8 + 1;
+        info!("n-responses+1: {length}");
         let _ = write_to.write(&length.to_be_bytes());
+        for fresponse in self.fetch_responses.iter() {
+            fresponse.to_bytes(write_to);
+        }
         let tag = 0_u8;
         let _ = write_to.write(&tag.to_be_bytes());
     }
@@ -362,6 +379,85 @@ impl Display for FetchRespBody {
         write!(f, "FetchRespBody(error_code: {}, throttle: {}, session_id: {})", 
             self.error_code, self.throttle_time_ms, self.session_id)
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct FetchResponse {
+    topic_uuid: Vec<u8>,
+    partitions: Vec<FRPartition>,
+}
+
+impl FetchResponse {
+    fn new(topic_uuid: Vec<u8>, partition_index: u32, err_code: u16) -> Self {
+        let partitions = vec![FRPartition::new(partition_index, err_code)];
+        Self {
+            topic_uuid,
+            partitions
+        }
+    }
+
+    fn to_bytes(&self, write_to: &mut Vec<u8>) {
+        write_to.write(&self.topic_uuid);
+
+        let len= self.partitions.len() as u8 + 1;
+
+        write_to.write(&len.to_be_bytes());
+        for frp in self.partitions.iter() {
+            frp.to_bytes(write_to);
+        }
+
+        let tag = 0_u32;
+        write_to.write(&tag.to_be_bytes());
+
+    }
+}
+
+#[derive(Debug, Clone)]
+struct FRPartition {
+    partition_index: u32,
+    err_code: u16,
+    high_watermark: u64,
+    last_stable_offset: u64,
+    log_start_offset: u64,
+    aborted_transactions: Vec<(u64, u64)>,
+    preferred_read_replica: u32,
+    records: Vec<u8>, //COMPACT_NULLABLE_BYTES
+}
+
+impl FRPartition {
+    fn to_bytes(&self, write_to: &mut Vec<u8>) {
+        let _ = write_to.write(&self.partition_index.to_be_bytes());
+        let _ = write_to.write(&self.err_code.to_be_bytes());
+        let _ = write_to.write(&self.high_watermark.to_be_bytes());
+        let _ = write_to.write(&self.last_stable_offset.to_be_bytes());
+        let _ = write_to.write(&self.log_start_offset.to_be_bytes());
+        let len = self.aborted_transactions.len() as u8;
+        let _ = write_to.write(&len.to_be_bytes());
+        for at in self.aborted_transactions.iter() {
+            let _ = write_to.write(&at.0.to_be_bytes());
+            let _ = write_to.write(&at.1.to_be_bytes());
+        }
+        let _ = write_to.write(&self.preferred_read_replica.to_be_bytes());
+        let len = self.records.len() as u8;
+        for r in self.records.iter() {
+            let _ = write_to.write(&r.to_be_bytes());
+        }
+    }
+
+    fn new(partition_index: u32, err_code: u16) -> Self {
+        Self {
+            partition_index,
+            err_code, 
+            high_watermark: 0, 
+            last_stable_offset: 0,
+            log_start_offset: 0,
+            aborted_transactions: Vec::new(), 
+            preferred_read_replica: 0,
+            records: Vec::new(),
+
+        }
+    }
+
 }
 
 #[derive(Debug, Clone)]

@@ -11,7 +11,7 @@ use std::net::{TcpListener, TcpStream};
 use log::{error, info};
 
 pub trait ReadInt: std::io::Read {
-    fn read_u64(&mut self) -> Option<u64> {
+    fn read_u64(&mut self, field_name: &str) -> Option<u64> {
         let mut u64_bytes = [0_u8; 8];
         if let Err(e) = self.read_exact(&mut u64_bytes) {
             if e.kind() != ErrorKind::UnexpectedEof {
@@ -24,10 +24,11 @@ pub trait ReadInt: std::io::Read {
         }
         let u64_num = u64::from_be_bytes(u64_bytes);
 
+        if !field_name.is_empty() { info!("{}: {}", field_name, u64_num); }
         Some(u64_num)
     }
 
-    fn read_i64(&mut self) -> Option<i64> {
+    fn read_i64(&mut self, field_name: &str) -> Option<i64> {
         let mut i64_bytes = [0_u8; 8];
         if let Err(e) = self.read_exact(&mut i64_bytes) {
             if e.kind() != ErrorKind::UnexpectedEof {
@@ -40,10 +41,11 @@ pub trait ReadInt: std::io::Read {
         }
         let i64_num = i64::from_be_bytes(i64_bytes);
 
+        if !field_name.is_empty() { info!("{}: {}", field_name, i64_num); }
         Some(i64_num)
     }
 
-    fn read_i32(&mut self) -> Option<i32> {
+    fn read_i32(&mut self, field_name: &str) -> Option<i32> {
         let mut i32_bytes = [0_u8; 4];
         if let Err(e) = self.read_exact(&mut i32_bytes) {
             if e.kind() != ErrorKind::UnexpectedEof {
@@ -56,10 +58,11 @@ pub trait ReadInt: std::io::Read {
         }
         let i32_num = i32::from_be_bytes(i32_bytes);
 
+        if !field_name.is_empty() { info!("{}: {}", field_name, i32_num); }
         Some(i32_num)
     }
 
-    fn read_u32(&mut self) -> Option<u32> {
+    fn read_u32(&mut self, field_name: &str) -> Option<u32> {
         let mut u32_bytes = [0_u8; 4];
         if let Err(e) = self.read_exact(&mut u32_bytes) {
             if e.kind() != ErrorKind::UnexpectedEof {
@@ -72,10 +75,11 @@ pub trait ReadInt: std::io::Read {
         }
         let u32_num = u32::from_be_bytes(u32_bytes);
 
+        if !field_name.is_empty() { info!("{}: {}", field_name, u32_num); }
         Some(u32_num)
     }
 
-    fn read_i16(&mut self) -> Option<i16> {
+    fn read_i16(&mut self, field_name: &str) -> Option<i16> {
         let mut i16_bytes = [0_u8; 2];
         if let Err(e) = self.read_exact(&mut i16_bytes) {
             if e.kind() != ErrorKind::UnexpectedEof {
@@ -88,10 +92,11 @@ pub trait ReadInt: std::io::Read {
         }
         let i16_num = i16::from_be_bytes(i16_bytes);
 
+        if !field_name.is_empty() { info!("{}: {}", field_name, i16_num); }
         Some(i16_num)
     }
 
-    fn read_u16(&mut self) -> Option<u16> {
+    fn read_u16(&mut self, field_name: &str) -> Option<u16> {
         let mut u16_bytes = [0_u8; 2];
         if let Err(e) = self.read_exact(&mut u16_bytes) {
             if e.kind() != ErrorKind::UnexpectedEof {
@@ -104,10 +109,11 @@ pub trait ReadInt: std::io::Read {
         }
         let u16_num = u16::from_be_bytes(u16_bytes);
 
+        if !field_name.is_empty() { info!("{}: {}", field_name, u16_num); }
         Some(u16_num)
     }
 
-    fn read_i8(&mut self) -> Option<i8> {
+    fn read_i8(&mut self, field_name: &str) -> Option<i8> {
         let mut i8_bytes = [0_u8; 1];
         if let Err(e) = self.read_exact(&mut i8_bytes) {
             if e.kind() != ErrorKind::UnexpectedEof {
@@ -120,10 +126,11 @@ pub trait ReadInt: std::io::Read {
         }
         let i8_num = i8::from_be_bytes(i8_bytes);
 
+        if !field_name.is_empty() { info!("{}: {}", field_name, i8_num); }
         Some(i8_num)
     }
 
-    fn read_u8(&mut self) -> Option<u8> {
+    fn read_u8(&mut self, field_name: &str) -> Option<u8> {
         let mut u8_bytes = [0_u8; 1];
         if let Err(e) = self.read_exact(&mut u8_bytes) {
             if e.kind() != ErrorKind::UnexpectedEof {
@@ -136,34 +143,15 @@ pub trait ReadInt: std::io::Read {
         }
         let u8_num = u8::from_be_bytes(u8_bytes);
 
+        if !field_name.is_empty() { info!("{}: {}", field_name, u8_num); }
         Some(u8_num)
     }
 }
 
 pub trait ReadString: std::io::Read + ReadInt {
-    fn read_compact_string(&mut self) -> Option<String> {
-        let string_len = self.read_u8()? - 1;
-
-        let mut buf = vec![0_u8; string_len as usize];
-        if let Err(e) = self.read_exact(&mut buf) {
-            if e.kind() != ErrorKind::UnexpectedEof {
-                error!("Failed to read compact_string: {e}, {:?}", e.kind());
-            }
-            return None;
-        }
-        let the_string = match String::from_utf8(buf) {
-            Ok(c) => c,
-            Err(e) => {
-                error!("Received compact_string is not in UTF-8: {e}");
-                return None;
-            }
-        };
-
-        Some(the_string)
-    }
 
     fn read_string(&mut self) -> Option<String> {
-        let string_len = self.read_u16()?;
+        let string_len = self.read_u16("")?;
 
         let mut buf = vec![0_u8; string_len as usize];
         if let Err(e) = self.read_exact(&mut buf) {
@@ -184,14 +172,50 @@ pub trait ReadString: std::io::Read + ReadInt {
     }
 }
 
+pub trait ReadKafkaPrimitives: std::io::Read + ReadInt {
+    fn read_compact_string(&mut self) -> Option<String> {
+        let string_len = self.read_u8("")? - 1;
+
+        let mut buf = vec![0_u8; string_len as usize];
+        if let Err(e) = self.read_exact(&mut buf) {
+            if e.kind() != ErrorKind::UnexpectedEof {
+                error!("Failed to read compact_string: {e}, {:?}", e.kind());
+            }
+            return None;
+        }
+        let the_string = match String::from_utf8(buf) {
+            Ok(c) => c,
+            Err(e) => {
+                error!("Received compact_string is not in UTF-8: {e}");
+                return None;
+            }
+        };
+
+        Some(the_string)
+    }
+
+    fn read_uuid(&mut self, field_name: &str) -> Option<Vec<u8>> {
+        let mut topic_uuid = vec![0_u8; 16];
+        if let Err(e) = self.read_exact(&mut topic_uuid) {
+            error!("Failed to read topic uuid from the cursor: {e}");
+            return None;
+        }
+        if !field_name.is_empty() { info!("{}: {:?}", field_name, topic_uuid); }
+        Some(topic_uuid)
+    }
+}
+
 impl ReadInt for TcpStream {}
 impl ReadString for TcpStream {}
+impl ReadKafkaPrimitives for TcpStream {}
 
 pub type CursorVec = Cursor<Vec<u8>>;
 pub type CursorVecRef<'a> = Cursor<&'a Vec<u8>>;
 
 impl ReadInt for CursorVec {}
 impl ReadString for CursorVec {}
+impl ReadKafkaPrimitives for CursorVec {}
 
 impl ReadInt for CursorVecRef<'_> {}
 impl ReadString for CursorVecRef<'_> {}
+impl ReadKafkaPrimitives for CursorVecRef<'_> {}
