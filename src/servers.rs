@@ -208,13 +208,24 @@ impl KafkaServer {
         };
         let topic_uuids = fetch_body.topics.clone();
 
-        info!("topic_uuids: {topic_uuids:?}, len: {}", topic_uuids.len());
+        let topic_uuids_errs = fetch_body.topics.iter()
+                                .map(|topic_uuid| { 
+                                    let err_code:u16;
+                                    if self.is_present(topic_uuid) {
+                                        err_code = 0;
+                                    } else {
+                                        err_code = 100;
+                                    }
+                                    (topic_uuid.clone(), err_code)
+                                }) //100 -> Unknown topic
+                                .collect::<Vec<(Vec<u8>, u16)>>();
 
+        info!("topic_uuids: {topic_uuids:?}, len: {}", topic_uuids.len());
 
         let response = Response::new_fetch(
             req.header.correlation_id, 
             0, 
-            topic_uuids);
+            topic_uuids_errs);
 
         Some(response)
     }
@@ -238,6 +249,20 @@ impl KafkaServer {
                 _ => None,
             })
             .collect::<Vec<PartitionRecord>>()
+    }
+
+    fn is_present(&self, topic_uuid: &Vec<u8>) -> bool {
+        self.record_batches
+            .iter()
+            .map(|batch| batch.records.iter())
+            .flatten()
+            .map(|record| &record.kafka_record)
+            .filter_map(|kafka_record| match kafka_record {
+                KafkaRecord::Topic(topic_record) => Some(topic_record),
+                _ => None,
+            })
+            .find(|topic_record| topic_record.topic_uuid == *topic_uuid)
+            .is_some()
     }
 
     fn err_uuid(&self, req_topic_name: &str) -> (u16, Vec<u8>) {

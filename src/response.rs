@@ -86,11 +86,10 @@ impl Response {
     pub fn new_fetch(
         correlation_id: u32,
         error_code: u16,
-        topic_uuids: Vec<Vec<u8>>,
+        topic_uuids: Vec<(Vec<u8>, u16)>,
     ) -> Self {
-        //let fetch_responses = vec![FetchResponse::new(topic_uuid, 0, 100 /*Unknown topic*/)];
         let fetch_responses = topic_uuids.into_iter()
-            .map(|topic_uuid| FetchResponse::new(topic_uuid, 0, 100))
+            .map(|(topic_uuid, err)| FetchResponse::new(topic_uuid, 0, err)) //100=>Unknown topic
             .collect::<Vec<FetchResponse>>();
 
         info!("n-fetch-responses: {}", fetch_responses.len());
