@@ -55,6 +55,14 @@ impl Response {
             };
             api_keys.push(api_key);
 
+            let api_key = ApiKey {
+                api_key: 0, //Produce
+                min_ver: 0,
+                max_ver: 11,
+                tag_buffer: 0,
+            };
+            api_keys.push(api_key);
+
             RespBody::ApiVer(ApiVerRespBody {
                 error_code,
                 api_keys,
