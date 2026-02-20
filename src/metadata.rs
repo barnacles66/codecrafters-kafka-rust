@@ -12,8 +12,6 @@ use chrono::DateTime;
 
 use zigzag::ZigZagDecode;
 
-use function_name::named;
-
 use hxdmp::hexdump;
 
 use crate::read_traits::ReadInt;
@@ -40,46 +38,44 @@ pub struct RecordBatch {
 impl RecordBatch {
     pub fn from_stream(cursor: &mut Cursor<Vec<u8>>) -> Option<Self> {
         info!("### RecordBatch ###");
-        let base_offset = cursor.read_i64("Base offset")?;
-        //info!("Base offset: {}", base_offset);
+        let base_offset = cursor.read_i64("\tBase offset")?;
 
-        let batch_length = cursor.read_u32("Batch length")?;
+        let batch_length = cursor.read_u32("\tBatch length")?;
 
-        let partition_leader_epoch = cursor.read_u32("Partition leader epoch")?;
+        let partition_leader_epoch = cursor.read_u32("\tPartition leader epoch")?;
 
         let magic_byte = cursor.read_u8("")?;
-        info!("Magic byte: {}", magic_byte);
+        info!("\tMagic byte: {}", magic_byte);
 
-        let crc = cursor.read_i32("CRC")?;
-        //info!("CRC: {}", crc);
+        let crc = cursor.read_i32("\tCRC")?;
 
         let attributes = cursor.read_u16("")?;
-        info!("Attributes: {attributes:016b}");
+        info!("\tAttributes: {attributes:016b}");
 
-        let last_offset_delta = cursor.read_u32("Last offset delta")?;
+        let last_offset_delta = cursor.read_u32("\tLast offset delta")?;
 
-        let base_timestamp = cursor.read_u64("Base timestamp")?;
-//        info!("Base timestamp: {base_timestamp}");
+        let base_timestamp = cursor.read_u64("\tBase timestamp")?;
+
         let Some(dt_time) = DateTime::from_timestamp_millis(base_timestamp as i64) else {
             error!("Invalid timestamp");
             return None;
         };
-        info!("Base timestamp: {dt_time}");
+        info!("\tBase timestamp: {dt_time}");
 
         let max_timestamp = cursor.read_u64("")?;
         let Some(dt_time) = DateTime::from_timestamp_millis(max_timestamp as i64) else {
             error!("Invalid timestamp");
             return None;
         };
-        info!("Max timestamp: {dt_time}");
+        info!("\tMax timestamp: {dt_time}");
 
-        let producer_id = cursor.read_i64("Producer ID")?;
+        let producer_id = cursor.read_i64("\tProducer ID")?;
 
-        let producer_epoch = cursor.read_i16("Produce Epoch")?;
+        let producer_epoch = cursor.read_i16("\tProduce Epoch")?;
 
-        let base_sequence = cursor.read_i32("Base sequence")?;
+        let base_sequence = cursor.read_i32("\tBase sequence")?;
 
-        let records_length = cursor.read_u32("Records length")?;
+        let records_length = cursor.read_u32("\tRecords length")?;
 
         let mut records = Vec::new();
         for _ in 0..records_length {
@@ -121,33 +117,32 @@ pub struct Record {
 }
 
 impl Record {
-    #[named]
     fn from_stream(cursor: &mut Cursor<Vec<u8>>) -> Option<Self> {
-        trace!("{}: ### Record ###", function_name!());
+        trace!("\t### Record ###");
 
         let msb_mask = 1_u8 << 7;
         let mut length;
         loop {
             length = cursor.read_u8("")?;
-            trace!("Length: {length}");
+            trace!("\t\tLength: {length}");
             if (msb_mask & length) != 0 {
-                info!("Length: {length}: reading one more byte");
+                info!("\t\tLength: {length}: reading one more byte");
                 continue;
             } else {
-                info!("Length: {length}: NOT reading one more byte");
+                info!("\t\tLength: {length}: NOT reading one more byte");
                 break;
             }
         }
 
-        let attributes = cursor.read_u8("Attributes")?;
+        let attributes = cursor.read_u8("\t\tAttributes")?;
 
-        let timestamp_delta = cursor.read_i8("Timestamp delta")?;
+        let timestamp_delta = cursor.read_i8("\t\tTimestamp delta")?;
 
-        let offset_delta = cursor.read_i8("Offset delta")?;
+        let offset_delta = cursor.read_i8("\t\tOffset delta")?;
 
         let key_length = cursor.read_u8("")?;
         let key_length = key_length.zigzag_decode();
-        trace!("Key length: {key_length}");
+        trace!("\t\tKey length: {key_length}");
 
         if key_length > 0 {
             let mut key = vec![0_u8; key_length as usize];
@@ -163,14 +158,14 @@ impl Record {
             value_length = cursor.read_u8("")?;
         }
         let value_length = value_length.zigzag_decode();
-        trace!("Value length: {value_length}");
+        trace!("\t\tValue length: {value_length}");
         let pos = cursor.position();
         let after_value = pos + 1 + value_length as u64;
-        info!("Pos={pos}, after_value:{after_value}");
+        info!("\t\tPos={pos}, after_value:{after_value}");
 
         let krecord = KafkaRecord::from_stream(cursor, after_value)?;
 
-        let header_array_count = cursor.read_u8("Header array count")?;
+        let header_array_count = cursor.read_u8("\t\tHeader array count")?;
 
         Some(Self {
             length,
@@ -195,9 +190,9 @@ pub enum KafkaRecord {
 
 impl KafkaRecord {
     fn from_stream(cursor: &mut Cursor<Vec<u8>>, after_value: u64) -> Option<Self> {
-        info!("### KafkaRecord ###");
-        let _version = cursor.read_u8("Version")?;
-        let record_type = cursor.read_u8("Record type")?;
+        info!("\t\t### KafkaRecord ###");
+        let _version = cursor.read_u8("\t\t\tVersion")?;
+        let record_type = cursor.read_u8("\t\t\tRecord type")?;
 
         //info!("{:?}: kafka-record-type: {record_type}", std::thread::current().id());
         match record_type {
@@ -220,7 +215,7 @@ impl KafkaRecord {
                     .map(|record| KafkaRecord::FeatureLevel(record))
             }
             _ => {
-                trace!("Unknown record({record_type}): skipping");
+                trace!("\t\t\tUnknown record({record_type}): skipping");
                 cursor.set_position(after_value);
                 Some(KafkaRecord::Unknown(UnknownRecord { _record_type:record_type }))
             }
@@ -237,7 +232,7 @@ pub struct FeatureLevelRecord {
 
 impl FeatureLevelRecord {
     fn from_stream(cursor: &mut Cursor<Vec<u8>>, after_value: u64) -> Option<Self> {
-        let version = cursor.read_u8("FeatureLevel Version")?;
+        let version = cursor.read_u8("\t\t\t\tFeatureLevel Version")?;
 
         let name_length = cursor.read_u8("")? - 1;
         if name_length > 100 {
@@ -257,11 +252,11 @@ impl FeatureLevelRecord {
                 return None;
             }
         };
-        trace!("Name: {name}");
-        let feature_level = cursor.read_u16("Feature level")?;
+        trace!("\t\t\t\tName: {name}");
+        let feature_level = cursor.read_u16("\t\t\t\tFeature level")?;
 
-        let tagged_fields_count = cursor.read_u8("Tagged fields count")?;
-        trace!("Tagged_fields_count: {tagged_fields_count}");
+        let tagged_fields_count = cursor.read_u8("\t\t\t\tTagged fields count")?;
+        //trace!("Tagged_fields_count: {tagged_fields_count}");
         if tagged_fields_count > 0 {
             error!("Unhandled: tagged_fields_count = {tagged_fields_count}");
             cursor.set_position(after_value);
@@ -282,8 +277,8 @@ pub struct TopicRecord {
 
 impl TopicRecord {
     fn from_stream(cursor: &mut Cursor<Vec<u8>>, after_value: u64) -> Option<Self> {
-        let _version = cursor.read_u8("TopicRecord version")?;
-        let length = cursor.read_u8("Length")? - 1;
+        let _version = cursor.read_u8("\t\t\t\tTopicRecord version")?;
+        let length = cursor.read_u8("\t\t\t\tLength")? - 1;
         let mut name = vec![0_u8; length as usize];
         if let Err(e) = cursor.read_exact(&mut name) {
             error!("Failed to read name of length: {length}: {e}");
@@ -296,17 +291,18 @@ impl TopicRecord {
                 return None;
             }
         };
-        trace!("Name: {name}");
+        trace!("\t\t\t\tName: {name}");
 
         let mut topic_uuid = vec![0_u8; 16];
         if let Err(e) = cursor.read_exact(&mut topic_uuid) {
             error!("Failed to read topic_uiid: {e}");
             return None;
         }
-        trace!("UUID: {topic_uuid:?}");
+        //trace!("UUID: {topic_uuid:?}");
+        trace!("\t\t\t\tUUID: {}", uuid_to_string(&topic_uuid));
 
-        let tagged_fields_count = cursor.read_u8("Tagged fields count")?;
-        trace!("Tagged_fields_count: {tagged_fields_count}");
+        let tagged_fields_count = cursor.read_u8("\t\t\t\tTagged fields count")?;
+        //trace!("\t\t\t\tTagged_fields_count: {tagged_fields_count}");
         if tagged_fields_count != 0 {
             error!("Unhandled: tagged_fields_count is not zero. It's {tagged_fields_count}");
             cursor.set_position(after_value);
@@ -333,9 +329,9 @@ pub struct PartitionRecord {
 impl PartitionRecord {
     #[allow(unused)]
     fn from_stream(cursor: &mut Cursor<Vec<u8>>, after_value: u64) -> Option<Self> {
-        info!("### PartitionRecord ###");
-        let _version = cursor.read_u8("Version")?;
-        let partition_id = cursor.read_u32("Partition ID")?;
+        info!("\t\t\t### PartitionRecord ###");
+        let _version = cursor.read_u8("\t\t\t\tVersion")?;
+        let partition_id = cursor.read_u32("\t\t\t\tPartition ID")?;
         let mut topic_uuid = vec![0_u8; 16];
         if let Err(e) = cursor.read_exact(&mut topic_uuid) {
             error!("Failed to read topic uuid from the cursor: {e}");
@@ -345,34 +341,34 @@ impl PartitionRecord {
         let replica_array_length = cursor.read_u8("")? - 1;
         let mut replica_array = Vec::new();
         for _ in 0..replica_array_length {
-            let id = cursor.read_u32("Replica ID")?;
+            let id = cursor.read_u32("\t\t\t\tReplica ID")?;
             replica_array.push(id);
         }
 
         let in_sync_replica_array_length = cursor.read_u8("")? - 1;
         let mut in_sync_replica_array = Vec::new();
         for _ in 0..in_sync_replica_array_length {
-            let id = cursor.read_u32("In-sync replica ID")?;
+            let id = cursor.read_u32("\t\t\t\tIn-sync replica ID")?;
             in_sync_replica_array.push(id);
         }
 
         let removing_replica_array_length = cursor.read_u8("")? - 1;
         let mut removing_replica_array = Vec::new();
         for _ in 0..removing_replica_array_length {
-            let id = cursor.read_u32("Removing replica ID")?;
+            let id = cursor.read_u32("\t\t\t\tRemoving replica ID")?;
             removing_replica_array.push(id);
         }
 
         let adding_replica_array_length = cursor.read_u8("")? - 1;
         let mut adding_replica_array = Vec::new();
         for _ in 0..adding_replica_array_length {
-            let id = cursor.read_u32("Adding replica ID")?;
+            let id = cursor.read_u32("\t\t\t\tAdding replica ID")?;
             adding_replica_array.push(id);
         }
 
-        let leader = cursor.read_u32("Leader ID")?;
-        let leader_epoch = cursor.read_u32("Leader Epoch")?;
-        let partition_epoch = cursor.read_u32("Partition Epoch")?;
+        let leader = cursor.read_u32("\t\t\t\tLeader ID")?;
+        let leader_epoch = cursor.read_u32("\t\t\t\tLeader Epoch")?;
+        let partition_epoch = cursor.read_u32("\t\t\t\tPartition Epoch")?;
 
         let dir_array_length = cursor.read_u8("")? - 1;
         let mut dir_array = Vec::new();
@@ -415,13 +411,13 @@ pub fn read_bin_file(file_name: &str) -> Option<Vec<u8>> {
     let mut f = match OpenOptions::new().read(true).open(file_name) {
         Ok(f) => f,
         Err(e) => {
-            println!("Failed to open {file_name}: {e}");
+            error!("Failed to open {file_name}: {e}");
             return None;
         }
     };
     let mut buf = Vec::<u8>::new();
     if let Err(e) = f.read_to_end(&mut buf) {
-        println!("Failed to read contents of {file_name}: {e}");
+        error!("Failed to read contents of {file_name}: {e}");
         return None;
     }
 
@@ -476,4 +472,27 @@ pub fn print_hexdump(to_dump: &[u8], header: &str) {
     }
     let dump_string = String::from_utf8_lossy(&writer);
     info!("{header}: ({} bytes)\n{}", to_dump.len(), dump_string);
+}
+
+pub fn uuid_to_string(uuid: &Vec<u8>) -> String {
+    uuid.iter().enumerate()
+        .map(|(i, b)| {
+            let mut h = String::new();
+            if i == 4 || i == 6 || i == 8 || i == 10 {
+                h += "-";
+            }
+            h += &format!("{:0x}", b);
+            h
+        })
+        .fold(String::new(), |acc, x| acc + &x)
+}
+
+pub fn uuids_to_string(uuids: &Vec<Vec<u8>>) -> String {
+    let mut uuids_string = uuids.iter()
+        .map(|uuid| uuid_to_string(uuid))
+        .fold(String::new(), |acc, x| acc + &x + ",");
+
+    uuids_string.pop();
+
+    uuids_string
 }

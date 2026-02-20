@@ -13,6 +13,9 @@ use std::any::type_name;
 
 use function_name::named;
 
+use unsigned_varint::encode::u8_buffer;
+use unsigned_varint::encode::u8 as u8_varint_encode;
+
 use crate::metadata::PartitionRecord;
 
 #[derive(Debug)]
@@ -86,10 +89,10 @@ impl Response {
     pub fn new_fetch(
         correlation_id: u32,
         error_code: u16,
-        topic_uuids: Vec<(Vec<u8>, u16)>,
+        topic_uuids_errs_ondisks: Vec<(Vec<u8>, u16, Vec<u8>)>,
     ) -> Self {
-        let fetch_responses = topic_uuids.into_iter()
-            .map(|(topic_uuid, err)| FetchResponse::new(topic_uuid, 0, err)) //100=>Unknown topic
+        let fetch_responses = topic_uuids_errs_ondisks.into_iter()
+            .map(|(topic_uuid, err, on_disk)| FetchResponse::new(topic_uuid, 0, err, on_disk)) //100=>Unknown topic
             .collect::<Vec<FetchResponse>>();
 
         info!("n-fetch-responses: {}", fetch_responses.len());
@@ -387,8 +390,8 @@ pub struct FetchResponse {
 }
 
 impl FetchResponse {
-    fn new(topic_uuid: Vec<u8>, partition_index: u32, err_code: u16) -> Self {
-        let partitions = vec![FRPartition::new(partition_index, err_code)];
+    fn new(topic_uuid: Vec<u8>, partition_index: u32, err_code: u16, on_disk: Vec<u8>) -> Self {
+        let partitions = vec![FRPartition::new(partition_index, err_code, on_disk)];
         Self {
             topic_uuid,
             partitions
@@ -437,13 +440,17 @@ impl FRPartition {
             let _ = write_to.write(&at.1.to_be_bytes());
         }
         let _ = write_to.write(&self.preferred_read_replica.to_be_bytes());
-        let len = self.records.len() as u8;
+        let len = self.records.len() as u8 + 1;
+        let mut len_buf = [0_u8; 2];
+        let len_buf_02 = u8_varint_encode(len, &mut len_buf);
+        let _ = write_to.write(len_buf_02);
+        info!("records-len: {len}");
         for r in self.records.iter() {
             let _ = write_to.write(&r.to_be_bytes());
         }
     }
 
-    fn new(partition_index: u32, err_code: u16) -> Self {
+    fn new(partition_index: u32, err_code: u16, on_disk: Vec<u8>) -> Self {
         Self {
             partition_index,
             err_code, 
@@ -452,8 +459,7 @@ impl FRPartition {
             log_start_offset: 0,
             aborted_transactions: Vec::new(), 
             preferred_read_replica: 0,
-            records: Vec::new(),
-
+            records: on_disk,
         }
     }
 

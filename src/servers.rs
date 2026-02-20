@@ -5,7 +5,7 @@ use std::io::{Cursor, Read, Write};
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::net::{TcpListener, TcpStream};
 
-use std::fs::OpenOptions;
+use std::fs::{OpenOptions, read_dir};
 
 use log::{error, info, trace};
 
@@ -20,6 +20,7 @@ use crate::response::Topic as ResponseTopic;
 use crate::metadata::KafkaRecord::Topic;
 use crate::metadata::{
     KafkaRecord, PartitionRecord, RecordBatch, TopicRecord, print_hexdump, read_bin_file,
+    uuids_to_string
 };
 
 fn read_file(file_name: &str) -> Option<String> {
@@ -55,6 +56,29 @@ fn log_dir() -> Option<String> {
     log_dir
 }
 
+fn list_dir(dir_name: &str) {
+    let rdir = match read_dir(dir_name) {
+        Ok(rdir) => rdir,
+        Err(e) => {
+            error!("Failed to read {dir_name}: {e}");
+            return;
+        }
+    };
+
+    info!("ls logdir({dir_name}):");
+    rdir.filter_map(|res_dir_entry| res_dir_entry.ok())
+        .map(|dir_entry| { 
+            if let Ok(mdata) = dir_entry.metadata() {
+                if mdata.is_dir() {
+                    list_dir(&dir_entry.path().to_string_lossy())
+                }
+            }
+            dir_entry.path()
+        })
+        .for_each(|path| info!("{path:?}"));
+
+}
+
 #[derive(Debug)]
 pub struct KafkaListener {
     pub sock_addr: SocketAddr,
@@ -84,6 +108,8 @@ impl KafkaListener {
 
     fn read_metadata(&self) -> Option<(Vec<u8>, Vec<RecordBatch>)> {
         let logdir = log_dir()?;
+
+        list_dir(&logdir);
 
         let log_file_name = format!("{logdir}/__cluster_metadata-0/00000000000000000000.log");
 
@@ -178,7 +204,7 @@ impl KafkaServer {
         Some(response)
     }
 
-    pub fn describe_topic_partitions(&self, req: &Request) -> Option<Response> {
+    fn describe_topic_partitions(&self, req: &Request) -> Option<Response> {
         print_hexdump(&self.contents, "Contents");
 
         let ReqBody::DescribeTopicPartitions(desc_body) = &req.body else {
@@ -206,26 +232,13 @@ impl KafkaServer {
         let ReqBody::Fetch(fetch_body) = &req.body else {
             return None;
         };
-        let topic_uuids = fetch_body.topics.clone();
 
-        let topic_uuids_errs = fetch_body.topics.iter()
-                                .map(|topic_uuid| { 
-                                    let err_code:u16;
-                                    if self.is_present(topic_uuid) {
-                                        err_code = 0;
-                                    } else {
-                                        err_code = 100;
-                                    }
-                                    (topic_uuid.clone(), err_code)
-                                }) //100 -> Unknown topic
-                                .collect::<Vec<(Vec<u8>, u16)>>();
-
-        info!("topic_uuids: {topic_uuids:?}, len: {}", topic_uuids.len());
+        let uuids_errs_on_disks = self.uuids_errs_on_disks(&fetch_body.topics);
 
         let response = Response::new_fetch(
             req.header.correlation_id, 
             0, 
-            topic_uuids_errs);
+            uuids_errs_on_disks);
 
         Some(response)
     }
@@ -234,6 +247,36 @@ impl KafkaServer {
         let response = Response::new_other(req.header.correlation_id, 0);
 
         Some(response)
+    }
+
+    fn uuids_errs_on_disks(&self, topic_uuids: &Vec<Vec<u8>>) 
+    -> Vec<(Vec<u8>, u16, Vec<u8>)>
+    {
+        let uuids_errs_on_disks = topic_uuids.iter()
+            .map(|uuid| {
+                let name = self.uuid_to_name(uuid)
+                    .unwrap_or(String::new());
+                (uuid.clone(), name)
+            })
+            .map(|(uuid, name)| {
+                let log_file = log_dir()
+                    .and_then(|dir_name| Some(dir_name + "/" + &name + "-0/00000000000000000000.log"))
+                    .unwrap_or(String::new());
+                (uuid, name, log_file) 
+            })
+            .map(|(uuid, name, log_file)| {
+                if name.is_empty() {
+                    (uuid, 100, Vec::new())
+                } else {
+                    match read_bin_file(&log_file) {
+                        Some(on_disk) => (uuid, 0, on_disk),
+                        None => (uuid, 100, Vec::new())
+                    }
+                }
+            })
+            .collect::<Vec<(Vec<u8>, u16, Vec<u8>)>>();
+
+        uuids_errs_on_disks 
     }
 
     fn partitions(&self, topic_uuid: &Vec<u8>) -> Vec<PartitionRecord> {
@@ -249,6 +292,19 @@ impl KafkaServer {
                 _ => None,
             })
             .collect::<Vec<PartitionRecord>>()
+    }
+
+    fn uuid_to_name(&self, topic_uuid: &Vec<u8>) -> Option<String> {
+        self.record_batches.iter()
+            .map(|batch| batch.records.iter())
+            .flatten()
+            .map(|record| &record.kafka_record)
+            .filter_map(|kafka_record| match kafka_record {
+                KafkaRecord::Topic(topic_record) => Some(topic_record),
+                _ => None,
+            })
+            .find(|topic_record| topic_record.topic_uuid == *topic_uuid)
+            .map(|topic_record| topic_record.name.clone())
     }
 
     fn is_present(&self, topic_uuid: &Vec<u8>) -> bool {

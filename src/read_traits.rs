@@ -10,6 +10,8 @@ use std::net::{TcpListener, TcpStream};
 
 use log::{error, info};
 
+use crate::metadata::uuid_to_string;
+
 pub trait ReadInt: std::io::Read {
     fn read_u64(&mut self, field_name: &str) -> Option<u64> {
         let mut u64_bytes = [0_u8; 8];
@@ -200,7 +202,9 @@ pub trait ReadKafkaPrimitives: std::io::Read + ReadInt {
             error!("Failed to read topic uuid from the cursor: {e}");
             return None;
         }
-        if !field_name.is_empty() { info!("{}: {:?}", field_name, topic_uuid); }
+        if !field_name.is_empty() { 
+            info!("{}: {}", field_name, uuid_to_string(&topic_uuid)); 
+        }
         Some(topic_uuid)
     }
 }

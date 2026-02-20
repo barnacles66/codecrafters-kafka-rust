@@ -16,3 +16,4 @@ log = "0.4.29"
 residua-zigzag = "0.1.0"
 serde = { version = "1.0.228", features = ["derive"] }
 thiserror = "1.0.38"                             # error handling
+unsigned-varint = "0.8.0"
