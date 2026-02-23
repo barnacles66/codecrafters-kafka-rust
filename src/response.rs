@@ -130,9 +130,9 @@ impl Response {
         }
     }
 
-    pub fn new_produce(correlation_id: u32, name: &str, index: i32) -> Self {
+    pub fn new_produce(correlation_id: u32, name: &str, indices: Vec<i32>) -> Self {
         let size = 0;
-        let body = RespBody::Produce(ProduceRespBody::new_resp_body(name, index)); 
+        let body = RespBody::Produce(ProduceRespBody::new_resp_body(name, indices)); 
         Self {
             size,
             correlation_id,
@@ -709,10 +709,14 @@ impl ProduceRespBody {
         }
     }
 
-    fn new_resp_body(name: &str, index: i32) -> Self {
+    fn new_resp_body(name: &str, indices: Vec<i32>) -> Self {
+        /*
+        let topics = indices.iter()
+            .map(|index| ProduceTopic::new_topic(name, *index))
+            .collect::<Vec<ProduceTopic>>();
+        */
         Self {
-            topics: vec![
-                ProduceTopic::new_topic(name, index)],
+            topics: vec![ProduceTopic::new_topic(name, indices)],
             throttle_time_ms: 0,
         }
     }
@@ -745,11 +749,18 @@ impl ProduceTopic {
         }
     }
 
-    fn new_topic(name: &str, partition_index: i32) -> Self {
+    fn new_topic(name: &str, partition_indices: Vec<i32>) -> Self {
+        let partitions = partition_indices.iter()
+            .map(|index| ProducePartition::new_partition(*index))
+            .collect::<Vec<ProducePartition>>();
+
         Self {
             name: name.to_string(),
+            partitions,
+            /*
             partitions: vec![
                 ProducePartition::new_partition(partition_index)]
+            */
         }
     }
 

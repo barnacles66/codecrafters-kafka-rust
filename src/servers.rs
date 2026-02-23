@@ -243,6 +243,7 @@ impl KafkaServer {
         Some(response)
     }
 
+    /*
     pub fn produce(&self, req: &Request) -> Option<Response> {
         let ReqBody::Produce(produce_body) = &req.body else {
             return None;
@@ -308,6 +309,72 @@ impl KafkaServer {
             response = Response::new_produce_err(req.header.correlation_id, req_topic_name, index as i32, 3);
         }
 
+        Some(response)
+    }
+    */
+
+    pub fn produce(&self, req: &Request) -> Option<Response> {
+        let ReqBody::Produce(produce_body) = &req.body else {
+            return None;
+        };
+
+        let Some(topic) = produce_body.topics.first() else {
+            error!("Request doesn't have any topics. Dropping connection.");
+            return None;
+        };
+
+        let req_topic_name = &topic.name;
+        let mut indices = Vec::new();
+        for partition in topic.partitions.iter() {
+            let index = partition.index as i32;
+            let record_batch_bytes = &partition.record_batch_bytes;
+
+            let (mut err_code, topic_uuid) = self.err_uuid(req_topic_name);
+            if err_code != 0 {
+                return Some(Response::new_produce_err
+                    (req.header.correlation_id, req_topic_name, index as i32, 3));
+            }
+
+            let partitions = self.partitions(&topic_uuid);
+            let found = partitions
+                .iter()
+                .find(|p| p.partition_id == index as u32)
+                .is_some();
+
+            if !found {
+                return Some(Response::new_produce_err
+                    (req.header.correlation_id, req_topic_name, index as i32, 3));
+            }
+
+            let logdir =  log_dir().unwrap_or("/tmp/k".into());
+            let log_dir_02 = format!("{logdir}/{req_topic_name}-{index}");
+            if let Err(e) = create_dir_all(&log_dir_02) {
+                error!("Failed to create directory: {log_dir_02}");
+                return None;
+            }
+
+            let file_name = format!("{log_dir_02}/00000000000000000000.log");
+            let mut f = match OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(true)
+                .open(&file_name) {
+                Ok(f) => f,
+                Err(e) => {
+                    error!("Failed to create log file: {log_dir_02}/{file_name}: {e}");
+                    return None;
+                }
+            };
+
+            if let Err(e) = f.write_all(record_batch_bytes) {
+                error!("Got error while writing to the recordbatch to the log file: {e}");
+            }
+            f.flush();
+
+            indices.push(index);
+        }
+
+        let response = Response::new_produce(req.header.correlation_id, req_topic_name, indices);
         Some(response)
     }
 
