@@ -7,7 +7,7 @@ use std::io::{Cursor, Read, Write};
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::net::{TcpListener, TcpStream};
 
-use log::{error, info};
+use log::{error, info, trace};
 
 use crate::metadata::print_hexdump;
 use crate::read_traits::{ReadInt, ReadString, ReadKafkaPrimitives};
@@ -37,12 +37,12 @@ impl Request {
 
         let mut cursor = Cursor::new(req_bytes);
 
-        let req_api_key = cursor.read_u16("Api Key")?;
-        let req_api_ver = cursor.read_u16("Api Version")?;
+        let req_api_key = cursor.read_u16("\tApi Key")?;
+        let req_api_ver = cursor.read_u16("\tApi Version")?;
         let correlation_id = cursor.read_u32("")?;
-        let client_id = cursor.read_string()?;
+        let client_id = cursor.read_string("\tClient ID")?;
 
-        let _tag = cursor.read_u8("Tag buffer")?;
+        let _tag = cursor.read_u8("\tTag buffer")?;
 
         let header = ReqHdr {
             req_api_key,
@@ -60,6 +60,10 @@ impl Request {
             1 => {
                 let fetch = FetchReqBody::from_stream(&mut cursor)?;
                 ReqBody::Fetch(fetch)
+            },
+            0 => {
+                let produce = ProduceReqBody::from_stream(&mut cursor)?;
+                ReqBody::Produce(produce)
             },
             _ => ReqBody::Other(OtherReqBody {}),
         };
@@ -99,6 +103,7 @@ pub enum ReqBody {
     ApiVer(ApiVerReqBody),
     DescribeTopicPartitions(DescribeTopicPartitionsBody),
     Fetch(FetchReqBody),
+    Produce(ProduceReqBody),
     Other(OtherReqBody),
 }
 
@@ -108,6 +113,7 @@ impl Display for ReqBody {
             ReqBody::ApiVer(_) => write!(f, ""),
             ReqBody::DescribeTopicPartitions(b) => write!(f, "{b}"),
             ReqBody::Fetch(_) => write!(f, ""),
+            ReqBody::Produce(_) => write!(f, ""),
             ReqBody::Other(_) => write!(f, ""),
         }
     }
@@ -128,7 +134,7 @@ impl DescribeTopicPartitionsBody {
         let mut topics = Vec::new();
         let n_topics = cursor.read_u8("n_Topics")? - 1;
         for _ in 0..n_topics {
-            let topic = cursor.read_compact_string()?;
+            let topic = cursor.read_compact_string("\tTopic_name")?;
             topics.push(topic);
             let _tag = cursor.read_u8("")?;
         }
@@ -188,26 +194,97 @@ impl FetchReqBody {
             session_epoch,
             topics
         })
+        
+    }
+}
 
+#[derive(Debug)]
+pub struct ProduceReqBody {
+    ///The transactional ID, or null if the producer is not transactional.
+    transactional_id: String, //COMPACT_NULLABLE_STRING
 
-        /*
-        let mut topics = Vec::new();
-        let n_topics = cursor.read_u8()? - 1;
-        for _ in 0..n_topics {
-            let topic = cursor.read_compact_string()?;
-            topics.push(topic);
-            let _tag = cursor.read_u8()?;
-        }
+    ///The number of acknowledgments the producer requires the leader to have received before
+    ///considering a request complete. Allowed values: 0 for no acknowledgments, 1 for only the
+    ///leader and -1 for the full ISR.
+    acks: i16,
 
-        let partition_limit = cursor.read_u32()?;
-        let _discard = cursor.read_u8()?;
-        let _tag = cursor.read_u8()?;
+    ///The timeout to await a response in milliseconds.
+    timeout_ms: u32,
+
+    pub topics: Vec<ProduceTopic>,
+}
+
+impl ProduceReqBody {
+    fn from_stream(cursor: &mut CursorVec) -> Option<Self> {
+        info!("\t### Produce request body ###");
+
+        let len = cursor.read_u8("\t\tTransactional_id")?;
+        assert_eq!(len, 0);
+        let transactional_id = String::new();
+        let acks = cursor.read_i16("\t\tAcks")?;
+        let timeout_ms = cursor.read_u32("\t\tTimeout_ms")?;
+
+        let n = cursor.read_u8("\t\tn-topics+1")? - 1; //TODO: this is an unsigned varint
+        let topics = (0..n).into_iter()
+            .map(|_| ProduceTopic::from_stream(cursor))
+            .take_while(Option::is_some)
+            .filter_map(|topic_opt| topic_opt)
+            .collect::<Vec<ProduceTopic>>();
 
         Some(Self {
+            transactional_id,
+            acks,
+            timeout_ms,
             topics,
-            partition_limit,
         })
-        */
+    }
+}
+
+#[derive(Debug)]
+pub struct ProduceTopic {
+    pub name: String,
+    pub partitions: Vec<ProducePartition>
+}
+
+impl ProduceTopic {
+    fn from_stream(cursor: &mut CursorVec) -> Option<Self> {
+        info!("\t\t### Produce topic###");
+        let name = cursor.read_compact_string("\t\t\tTopic name")?;
+        let n = cursor.read_u8("\t\t\tn-partitions+1")? - 1; //TODO: this is an unsigned varint
+        let partitions = (0..n).into_iter()
+            .map(|_| ProducePartition::from_stream(cursor))
+            .take_while(Option::is_some)
+            .filter_map(|partition_opt| partition_opt)
+            .collect::<Vec<ProducePartition>>();
+
+        Some(Self {
+            name,
+            partitions,
+        })
+    }
+}
+
+#[derive(Debug)]
+pub struct ProducePartition {
+    pub index: u32,
+    batch_size: u32,
+    //record_batches: Vec<ProduceRecordBatch>,
+}
+
+impl ProducePartition {
+    fn from_stream(cursor: &mut CursorVec) -> Option<Self> {
+        info!("\t\t\t### Produce topic###");
+        let index = cursor.read_u32("\t\t\t\tPartition index")?;
+        let batch_size = cursor.read_unsigned_varint("\t\t\t\tBatch size")?;
+        let mut buf = vec![0_u8; batch_size as usize];
+        if let Err(e) = cursor.read_exact(&mut buf) {
+            error!("Failed to read topic uuid from the cursor: {e}");
+            return None;
+        }
+        Some(Self {
+            index,
+            batch_size,
+        })
     }
 }
 

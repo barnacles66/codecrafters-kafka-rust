@@ -13,7 +13,7 @@ use chrono::DateTime;
 
 use crate::read_traits::{ReadInt, ReadString};
 
-use crate::request::{ReqBody, Request};
+use crate::request::{ReqBody, Request, ProduceTopic};
 use crate::response::Response;
 use crate::response::Topic as ResponseTopic;
 
@@ -243,6 +243,29 @@ impl KafkaServer {
         Some(response)
     }
 
+    pub fn produce(&self, req: &Request) -> Option<Response> {
+        let ReqBody::Produce(produce_body) = &req.body else {
+            return None;
+        };
+
+        let Some(topic) = produce_body.topics.first() else {
+            error!("Request doesn't have any topics. Dropping connection.");
+            return None;
+        };
+
+        let name = &topic.name;
+        let Some(partition) = topic.partitions.first() else {
+            error!("Request doesn't have any partition. Dropping connection.");
+            return None;
+        };
+        let index = partition.index;
+
+        let response = Response::new_produce_err(req.header.correlation_id, name, index as i32, 3);
+
+        //let response = Response::new_other(req.header.correlation_id, 0);
+
+        Some(response)
+    }
     fn other(&self, req: &Request) -> Option<Response> {
         let response = Response::new_other(req.header.correlation_id, 0);
 
@@ -361,6 +384,7 @@ impl KafkaServer {
                 18 => self.api_versions(&req),
                 75 => self.describe_topic_partitions(&req),
                 1 => self.fetch(&req),
+                0 => self.produce(&req),
                 _ => self.other(&req),
             }) else {
                 error!("Failed to create a response. Breaking out of server main loop!");

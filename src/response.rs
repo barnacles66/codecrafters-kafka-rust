@@ -119,6 +119,17 @@ impl Response {
         }
     }
 
+    pub fn new_produce_err(correlation_id: u32, name: &str, index: i32, err_code: u16) -> Self {
+        let size = 0;
+        let body = RespBody::Produce(ProduceRespBody::new_err_resp_body(name, index, err_code)); 
+        Self {
+            size,
+            correlation_id,
+            hdr_ver: 1,
+            body
+        }
+    }
+
     pub fn new_other(correlation_id: u32, error_code: u16) -> Self {
         let size = 0;
         let body = RespBody::Other(OtherRespBody { error_code });
@@ -142,7 +153,7 @@ impl Response {
 
         self.body.to_bytes(&mut response);
 
-        //info!("res-len: {}", response.len());
+        info!("res-len: {}", response.len());
 
         let len = (response.len() - 4) as i32;
         //let len = 39 as i32;
@@ -188,6 +199,7 @@ pub enum RespBody {
     ApiVer(ApiVerRespBody),
     DescribeTopicPartitions(DescribeTopicPartitionsRespBody),
     Fetch(FetchRespBody),
+    Produce(ProduceRespBody),
     Other(OtherRespBody),
 }
 
@@ -201,6 +213,7 @@ impl RespBody {
                 b.to_bytes(write_to);
             }
             RespBody::Fetch(b) => { b.to_bytes(write_to); },
+            RespBody::Produce(b) => { b.to_bytes(write_to); },
             RespBody::Other(b) => {
                 b.to_bytes(write_to);
             }
@@ -216,6 +229,7 @@ impl Display for RespBody {
                 write!(f, "{b}")
             },
             RespBody::Fetch(b) => write!(f, "{b}"),
+            RespBody::Produce(b) => write!(f, "{b:?}"),
             RespBody::Other(b) => write!(f, "{b}"),
         }
     }
@@ -663,6 +677,112 @@ impl Partition {
         for rnode in self.offline_replicas.iter() {
             let _ = write_to.write(&rnode.to_be_bytes());
         }
+
+        let tag = 0_u8;
+        let _ = write_to.write(&tag.to_be_bytes());
+    }
+}
+
+#[derive(Debug)]
+pub struct ProduceRespBody {
+    topics: Vec<ProduceTopic>,  //COMPACT_ARRAY
+    throttle_time_ms: u32,
+}
+
+impl ProduceRespBody {
+    fn new_err_resp_body(name: &str, index: i32, err_code: u16) -> Self {
+        Self {
+            topics: vec![
+                ProduceTopic::new_err_topic(name, index, err_code)],
+            throttle_time_ms: 0,
+        }
+    }
+
+    fn to_bytes(&self, write_to: &mut Vec<u8>) {
+        let len = self.topics.len() as u8 + 1;
+        let _ = write_to.write(&len.to_be_bytes());
+        for t in self.topics.iter() {
+            t.to_bytes(write_to);
+        }
+
+        let _ = write_to.write(&self.throttle_time_ms.to_be_bytes());
+        let tag = 0_u8;
+        let _ = write_to.write(&tag.to_be_bytes());
+    }
+}
+
+#[derive(Debug)]
+struct ProduceTopic {
+    name: String, //COMPACT_STRING
+    partitions: Vec<ProducePartition>, //COMPACT_ARRAY
+}
+
+impl ProduceTopic {
+    fn new_err_topic(name: &str, partition_index: i32, err_code: u16) -> Self {
+        Self {
+            name: name.to_string(),
+            partitions: vec![
+                ProducePartition::new_err_partition(partition_index, err_code)]
+        }
+
+    }
+
+    fn to_bytes(&self, write_to: &mut Vec<u8>) {
+        let len = self.name.len() as u8 + 1;
+        let _ = write_to.write(&len.to_be_bytes());
+        info!("topic-name-len: {}", len);
+        let _ = write_to.write(self.name.as_bytes());
+
+        let len = self.partitions.len() as u8 + 1;
+        let _ = write_to.write(&len.to_be_bytes());
+        for p in self.partitions.iter() {
+            p.to_bytes(write_to);
+        }
+        let tag = 0_u8;
+        let _ = write_to.write(&tag.to_be_bytes());
+
+    }
+}
+
+#[derive(Debug)]
+struct ProducePartition {
+    partition_index: i32,
+    err_code: u16,
+    base_offset: i64,
+    log_append_time: i64,
+    log_start_offset: i64,
+    record_err_codes: Vec<u16>, //COMPACT_ARRAY
+    err_message: String, //COMPACT_NULLABLE_STRING
+}
+
+impl ProducePartition {
+    fn new_err_partition(partition_index: i32, err_code: u16) -> Self {
+        Self {
+            partition_index,
+            err_code,
+            base_offset: -1,
+            log_append_time: -1,
+            log_start_offset: -1,
+            record_err_codes: Vec::new(),
+            err_message: String::new(),
+        }
+    }
+
+    fn to_bytes(&self, write_to: &mut Vec<u8>) {
+        let _ = write_to.write(&self.partition_index.to_be_bytes());
+        let _ = write_to.write(&self.err_code.to_be_bytes());
+        let _ = write_to.write(&self.base_offset.to_be_bytes());
+        let _ = write_to.write(&self.log_append_time.to_be_bytes());
+        let _ = write_to.write(&self.log_start_offset.to_be_bytes());
+        let len = self.record_err_codes.len() as u8 + 1;
+        let _ = write_to.write(&len.to_be_bytes());
+        for e in self.record_err_codes.iter() {
+            let _ = write_to.write(&e.to_be_bytes());
+        }
+
+        let len = self.err_message.len() as u8;
+        let _  = write_to.write(&len.to_be_bytes());
+        let _ = write_to.write(&self.err_message.as_bytes());
 
         let tag = 0_u8;
         let _ = write_to.write(&tag.to_be_bytes());

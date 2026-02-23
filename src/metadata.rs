@@ -15,6 +15,7 @@ use zigzag::ZigZagDecode;
 use hxdmp::hexdump;
 
 use crate::read_traits::ReadInt;
+use crate::read_traits::ReadKafkaPrimitives;
 
 #[derive(Debug, Clone)]
 pub struct RecordBatch {
@@ -44,8 +45,7 @@ impl RecordBatch {
 
         let partition_leader_epoch = cursor.read_u32("\tPartition leader epoch")?;
 
-        let magic_byte = cursor.read_u8("")?;
-        info!("\tMagic byte: {}", magic_byte);
+        let magic_byte = cursor.read_u8("\tMagic byte")?;
 
         let crc = cursor.read_i32("\tCRC")?;
 
@@ -105,7 +105,7 @@ impl RecordBatch {
 
 #[derive(Debug, Clone)]
 pub struct Record {
-    pub length: u8,
+    pub length: u32,
     pub attributes: u8,
     pub timestamp_delta: i8,
     pub offset_delta: i8,
@@ -120,19 +120,7 @@ impl Record {
     fn from_stream(cursor: &mut Cursor<Vec<u8>>) -> Option<Self> {
         trace!("\t### Record ###");
 
-        let msb_mask = 1_u8 << 7;
-        let mut length;
-        loop {
-            length = cursor.read_u8("")?;
-            trace!("\t\tLength: {length}");
-            if (msb_mask & length) != 0 {
-                info!("\t\tLength: {length}: reading one more byte");
-                continue;
-            } else {
-                info!("\t\tLength: {length}: NOT reading one more byte");
-                break;
-            }
-        }
+        let length = cursor.read_unsigned_varint("\t\tRecord length")?;
 
         let attributes = cursor.read_u8("\t\tAttributes")?;
 

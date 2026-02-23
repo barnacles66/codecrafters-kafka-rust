@@ -8,7 +8,7 @@ use std::io::{Cursor, Read, Write};
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::net::{TcpListener, TcpStream};
 
-use log::{error, info};
+use log::{error, info, trace};
 
 use crate::metadata::uuid_to_string;
 
@@ -152,7 +152,7 @@ pub trait ReadInt: std::io::Read {
 
 pub trait ReadString: std::io::Read + ReadInt {
 
-    fn read_string(&mut self) -> Option<String> {
+    fn read_string(&mut self, field_name: &str) -> Option<String> {
         let string_len = self.read_u16("")?;
 
         let mut buf = vec![0_u8; string_len as usize];
@@ -169,13 +169,15 @@ pub trait ReadString: std::io::Read + ReadInt {
                 return None;
             }
         };
+        if !field_name.is_empty() { info!("{}: {}", field_name, the_string); }
 
         Some(the_string)
-    }
+    } 
 }
 
 pub trait ReadKafkaPrimitives: std::io::Read + ReadInt {
-    fn read_compact_string(&mut self) -> Option<String> {
+    fn read_compact_string(&mut self, field_name: &str) -> Option<String> {
+        //TODO: Read as an unsigned_varint
         let string_len = self.read_u8("")? - 1;
 
         let mut buf = vec![0_u8; string_len as usize];
@@ -193,6 +195,7 @@ pub trait ReadKafkaPrimitives: std::io::Read + ReadInt {
             }
         };
 
+        if !field_name.is_empty() { info!("{}: {}", field_name, the_string); }
         Some(the_string)
     }
 
@@ -206,6 +209,28 @@ pub trait ReadKafkaPrimitives: std::io::Read + ReadInt {
             info!("{}: {}", field_name, uuid_to_string(&topic_uuid)); 
         }
         Some(topic_uuid)
+    }
+
+    fn read_unsigned_varint(&mut self, field_name: &str) -> Option<u32> {
+        let mut n:u32 = 0;
+        let mut i = 0;
+        loop {
+            let b = self.read_u8("")?;
+            let k:u32 = (b & 0x07F) as u32;
+            n = n | (k << (i * 7));
+
+            if b & 0x80 == 0 {
+                return Some(n);
+            }
+
+            i += 1;
+
+            if i > 7 {
+                return None;
+            }
+        }
+
+        None
     }
 }
 
