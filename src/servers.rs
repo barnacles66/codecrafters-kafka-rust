@@ -5,7 +5,7 @@ use std::io::{Cursor, Read, Write};
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::net::{TcpListener, TcpStream};
 
-use std::fs::{OpenOptions, read_dir};
+use std::fs::{OpenOptions, read_dir, create_dir_all};
 
 use log::{error, info, trace};
 
@@ -259,6 +259,7 @@ impl KafkaServer {
             return None;
         };
         let index = partition.index;
+        let record_batch_bytes = &partition.record_batch_bytes;
 
         let (mut err_code, topic_uuid) = self.err_uuid(req_topic_name);
         if err_code == 0 {
@@ -277,6 +278,31 @@ impl KafkaServer {
 
         let response;
         if err_code == 0 {
+            let logdir =  log_dir().unwrap_or("/tmp/k".into());
+            let log_dir_02 = format!("{logdir}/{req_topic_name}-{index}");
+            if let Err(e) = create_dir_all(&log_dir_02) {
+                error!("Failed to create directory: {log_dir_02}");
+                return None;
+            }
+
+            let file_name = format!("{log_dir_02}/00000000000000000000.log");
+            let mut f = match OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(true)
+                .open(&file_name) {
+                Ok(f) => f,
+                Err(e) => {
+                    error!("Failed to create log file: {log_dir_02}/{file_name}: {e}");
+                    return None;
+                }
+            };
+
+            if let Err(e) = f.write_all(record_batch_bytes) {
+                error!("Got error while writing to the recordbatch to the log file: {e}");
+            }
+            f.flush();
+
             response = Response::new_produce(req.header.correlation_id, req_topic_name, index as i32);
         } else {
             response = Response::new_produce_err(req.header.correlation_id, req_topic_name, index as i32, 3);
@@ -284,6 +310,7 @@ impl KafkaServer {
 
         Some(response)
     }
+
     fn other(&self, req: &Request) -> Option<Response> {
         let response = Response::new_other(req.header.correlation_id, 0);
 

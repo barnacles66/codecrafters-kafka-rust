@@ -267,7 +267,8 @@ impl ProduceTopic {
 #[derive(Debug)]
 pub struct ProducePartition {
     pub index: u32,
-    batch_size: u32,
+    pub batch_size: u32,
+    pub record_batch_bytes: Vec<u8>,
     //record_batches: Vec<ProduceRecordBatch>,
 }
 
@@ -284,9 +285,35 @@ impl ProducePartition {
         Some(Self {
             index,
             batch_size,
+            record_batch_bytes: buf,
         })
     }
 }
+
+/*
+pub struct ProduceRecordBatch {
+    pub base_offset: i64,
+    batch_size: u32,
+    partition_leader_epoch: i32,
+    magic_byte: u8,
+    crc: u32,
+    attributes: u16,
+    last_offset_delta: u32,
+    first_timestamp: u64,
+    last_timestamp: u64,
+    producer_id: u64,
+    producer_epoch: u16,
+    base_sequence: u32,
+    produce_records: Vec<ProduceRecord>,
+}
+
+struct ProduceRecord {
+    record_size: u32,
+    attributes: u8,
+
+
+}
+*/
 
 #[derive(Debug)]
 pub struct OtherReqBody {}
