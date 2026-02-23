@@ -130,6 +130,17 @@ impl Response {
         }
     }
 
+    pub fn new_produce(correlation_id: u32, name: &str, index: i32) -> Self {
+        let size = 0;
+        let body = RespBody::Produce(ProduceRespBody::new_resp_body(name, index)); 
+        Self {
+            size,
+            correlation_id,
+            hdr_ver: 1,
+            body
+        }
+    }
+
     pub fn new_other(correlation_id: u32, error_code: u16) -> Self {
         let size = 0;
         let body = RespBody::Other(OtherRespBody { error_code });
@@ -698,6 +709,14 @@ impl ProduceRespBody {
         }
     }
 
+    fn new_resp_body(name: &str, index: i32) -> Self {
+        Self {
+            topics: vec![
+                ProduceTopic::new_topic(name, index)],
+            throttle_time_ms: 0,
+        }
+    }
+
     fn to_bytes(&self, write_to: &mut Vec<u8>) {
         let len = self.topics.len() as u8 + 1;
         let _ = write_to.write(&len.to_be_bytes());
@@ -724,7 +743,14 @@ impl ProduceTopic {
             partitions: vec![
                 ProducePartition::new_err_partition(partition_index, err_code)]
         }
+    }
 
+    fn new_topic(name: &str, partition_index: i32) -> Self {
+        Self {
+            name: name.to_string(),
+            partitions: vec![
+                ProducePartition::new_partition(partition_index)]
+        }
     }
 
     fn to_bytes(&self, write_to: &mut Vec<u8>) {
@@ -763,6 +789,18 @@ impl ProducePartition {
             base_offset: -1,
             log_append_time: -1,
             log_start_offset: -1,
+            record_err_codes: Vec::new(),
+            err_message: String::new(),
+        }
+    }
+
+    fn new_partition(partition_index: i32) -> Self {
+        Self {
+            partition_index,
+            err_code: 0,
+            base_offset: 0,
+            log_append_time: -1,
+            log_start_offset: 0,
             record_err_codes: Vec::new(),
             err_message: String::new(),
         }

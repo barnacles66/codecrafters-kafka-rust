@@ -253,16 +253,34 @@ impl KafkaServer {
             return None;
         };
 
-        let name = &topic.name;
+        let req_topic_name = &topic.name;
         let Some(partition) = topic.partitions.first() else {
             error!("Request doesn't have any partition. Dropping connection.");
             return None;
         };
         let index = partition.index;
 
-        let response = Response::new_produce_err(req.header.correlation_id, name, index as i32, 3);
+        let (mut err_code, topic_uuid) = self.err_uuid(req_topic_name);
+        if err_code == 0 {
+            let partitions = self.partitions(&topic_uuid);
+            match partitions.first() {
+                Some(partition) => {
+                    if partition.partition_id != index {
+                        err_code = 3;
+                    }
+                },
+                None => {
+                    err_code = 3;
+                }
+            }
+        }
 
-        //let response = Response::new_other(req.header.correlation_id, 0);
+        let response;
+        if err_code == 0 {
+            response = Response::new_produce(req.header.correlation_id, req_topic_name, index as i32);
+        } else {
+            response = Response::new_produce_err(req.header.correlation_id, req_topic_name, index as i32, 3);
+        }
 
         Some(response)
     }
