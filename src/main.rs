@@ -13,7 +13,7 @@ use servers::KafkaListener;
 
 fn main() {
     let mut clog = colog::default_builder();
-    clog.filter(None, log::LevelFilter::Trace);
+    clog.filter(None, log::LevelFilter::Info);
     clog.init();
     //colog::init();
     println!("{:?}", std::env::args());

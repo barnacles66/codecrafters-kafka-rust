@@ -8,7 +8,7 @@ use std::io::{Cursor, Read, Write};
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::net::{TcpListener, TcpStream};
 
-use log::{error, info, trace};
+use log::{error, trace};
 
 use crate::metadata::uuid_to_string;
 
@@ -26,7 +26,7 @@ pub trait ReadInt: std::io::Read {
         }
         let u64_num = u64::from_be_bytes(u64_bytes);
 
-        if !field_name.is_empty() { info!("{}: {}", field_name, u64_num); }
+        if !field_name.is_empty() { trace!("{}: {}", field_name, u64_num); }
         Some(u64_num)
     }
 
@@ -43,7 +43,7 @@ pub trait ReadInt: std::io::Read {
         }
         let i64_num = i64::from_be_bytes(i64_bytes);
 
-        if !field_name.is_empty() { info!("{}: {}", field_name, i64_num); }
+        if !field_name.is_empty() { trace!("{}: {}", field_name, i64_num); }
         Some(i64_num)
     }
 
@@ -60,7 +60,7 @@ pub trait ReadInt: std::io::Read {
         }
         let i32_num = i32::from_be_bytes(i32_bytes);
 
-        if !field_name.is_empty() { info!("{}: {}", field_name, i32_num); }
+        if !field_name.is_empty() { trace!("{}: {}", field_name, i32_num); }
         Some(i32_num)
     }
 
@@ -77,7 +77,7 @@ pub trait ReadInt: std::io::Read {
         }
         let u32_num = u32::from_be_bytes(u32_bytes);
 
-        if !field_name.is_empty() { info!("{}: {}", field_name, u32_num); }
+        if !field_name.is_empty() { trace!("{}: {}", field_name, u32_num); }
         Some(u32_num)
     }
 
@@ -94,7 +94,7 @@ pub trait ReadInt: std::io::Read {
         }
         let i16_num = i16::from_be_bytes(i16_bytes);
 
-        if !field_name.is_empty() { info!("{}: {}", field_name, i16_num); }
+        if !field_name.is_empty() { trace!("{}: {}", field_name, i16_num); }
         Some(i16_num)
     }
 
@@ -111,7 +111,7 @@ pub trait ReadInt: std::io::Read {
         }
         let u16_num = u16::from_be_bytes(u16_bytes);
 
-        if !field_name.is_empty() { info!("{}: {}", field_name, u16_num); }
+        if !field_name.is_empty() { trace!("{}: {}", field_name, u16_num); }
         Some(u16_num)
     }
 
@@ -128,7 +128,7 @@ pub trait ReadInt: std::io::Read {
         }
         let i8_num = i8::from_be_bytes(i8_bytes);
 
-        if !field_name.is_empty() { info!("{}: {}", field_name, i8_num); }
+        if !field_name.is_empty() { trace!("{}: {}", field_name, i8_num); }
         Some(i8_num)
     }
 
@@ -145,7 +145,7 @@ pub trait ReadInt: std::io::Read {
         }
         let u8_num = u8::from_be_bytes(u8_bytes);
 
-        if !field_name.is_empty() { info!("{}: {}", field_name, u8_num); }
+        if !field_name.is_empty() { trace!("{}: {}", field_name, u8_num); }
         Some(u8_num)
     }
 }
@@ -169,7 +169,7 @@ pub trait ReadString: std::io::Read + ReadInt {
                 return None;
             }
         };
-        if !field_name.is_empty() { info!("{}: {}", field_name, the_string); }
+        if !field_name.is_empty() { trace!("{}: {}", field_name, the_string); }
 
         Some(the_string)
     } 
@@ -196,7 +196,7 @@ pub trait ReadKafkaPrimitives: std::io::Read + ReadInt {
             }
         };
 
-        if !field_name.is_empty() { info!("{}: {}", field_name, the_string); }
+        if !field_name.is_empty() { trace!("{}: {}", field_name, the_string); }
         Some(the_string)
     }
 
@@ -207,7 +207,7 @@ pub trait ReadKafkaPrimitives: std::io::Read + ReadInt {
             return None;
         }
         if !field_name.is_empty() { 
-            info!("{}: {}", field_name, uuid_to_string(&topic_uuid)); 
+            trace!("{}: {}", field_name, uuid_to_string(&topic_uuid)); 
         }
         Some(topic_uuid)
     }
@@ -221,7 +221,7 @@ pub trait ReadKafkaPrimitives: std::io::Read + ReadInt {
             n = n | (k << (i * 7));
 
             if b & 0x80 == 0 {
-                if !field_name.is_empty() { info!("{field_name}: {n}"); }
+                if !field_name.is_empty() { trace!("{field_name}: {n}"); }
                 return Some(n);
             }
 

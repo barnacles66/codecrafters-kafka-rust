@@ -44,7 +44,7 @@ fn log_dir() -> Option<String> {
     let file_arg = std::env::args().nth(1)?;
 
     let buf = read_file(&file_arg)?;
-    info!("Properties file:\n{buf}");
+    trace!("Properties file:\n{buf}");
 
     let log_dir = buf
         .lines()
@@ -65,7 +65,7 @@ fn list_dir(dir_name: &str) {
         }
     };
 
-    info!("ls logdir({dir_name}):");
+    trace!("ls logdir({dir_name}):");
     rdir.filter_map(|res_dir_entry| res_dir_entry.ok())
         .map(|dir_entry| { 
             if let Ok(mdata) = dir_entry.metadata() {
@@ -75,7 +75,7 @@ fn list_dir(dir_name: &str) {
             }
             dir_entry.path()
         })
-        .for_each(|path| info!("{path:?}"));
+        .for_each(|path| trace!("{path:?}"));
 
 }
 
@@ -132,7 +132,7 @@ impl KafkaListener {
 
         record_batches
             .iter()
-            .for_each(|b| info!("{:?}: Batch: {b:?}\n", std::thread::current().id()));
+            .for_each(|b| trace!("{:?}: Batch: {b:?}\n", std::thread::current().id()));
 
         Some((contents, record_batches))
     }
@@ -243,84 +243,12 @@ impl KafkaServer {
         Some(response)
     }
 
-    /*
-    pub fn produce(&self, req: &Request) -> Option<Response> {
-        let ReqBody::Produce(produce_body) = &req.body else {
-            return None;
-        };
-
-        let Some(topic) = produce_body.topics.first() else {
-            error!("Request doesn't have any topics. Dropping connection.");
-            return None;
-        };
-
-        let req_topic_name = &topic.name;
-        let Some(partition) = topic.partitions.first() else {
-            error!("Request doesn't have any partition. Dropping connection.");
-            return None;
-        };
-        let index = partition.index;
-        let record_batch_bytes = &partition.record_batch_bytes;
-
-        let (mut err_code, topic_uuid) = self.err_uuid(req_topic_name);
-        if err_code == 0 {
-            let partitions = self.partitions(&topic_uuid);
-            match partitions.first() {
-                Some(partition) => {
-                    if partition.partition_id != index {
-                        err_code = 3;
-                    }
-                },
-                None => {
-                    err_code = 3;
-                }
-            }
-        }
-
-        let response;
-        if err_code == 0 {
-            let logdir =  log_dir().unwrap_or("/tmp/k".into());
-            let log_dir_02 = format!("{logdir}/{req_topic_name}-{index}");
-            if let Err(e) = create_dir_all(&log_dir_02) {
-                error!("Failed to create directory: {log_dir_02}");
-                return None;
-            }
-
-            let file_name = format!("{log_dir_02}/00000000000000000000.log");
-            let mut f = match OpenOptions::new()
-                .create(true)
-                .write(true)
-                .truncate(true)
-                .open(&file_name) {
-                Ok(f) => f,
-                Err(e) => {
-                    error!("Failed to create log file: {log_dir_02}/{file_name}: {e}");
-                    return None;
-                }
-            };
-
-            if let Err(e) = f.write_all(record_batch_bytes) {
-                error!("Got error while writing to the recordbatch to the log file: {e}");
-            }
-            f.flush();
-
-            response = Response::new_produce(req.header.correlation_id, req_topic_name, index as i32);
-        } else {
-            response = Response::new_produce_err(req.header.correlation_id, req_topic_name, index as i32, 3);
-        }
-
-        Some(response)
-    }
-    */
-
     pub fn produce(&self, req: &Request) -> Option<Response> {
         let ReqBody::Produce(produce_body) = &req.body else {
             return None;
         };
 
         let mut topic_indices = Vec::new();
-
-        info!("produce(): n-topics:{}", produce_body.topics.len());
 
         for topic in produce_body.topics.iter() {
             let req_topic_name = &topic.name;
@@ -489,7 +417,6 @@ impl KafkaServer {
         };
 
         (err_code, topic_uuid)
-        //(3, vec![0_u8;16])
     }
 
     fn run(&self, mut tcp_stream: TcpStream) {
@@ -498,7 +425,7 @@ impl KafkaServer {
                 error!("Failed to read request from stream.");
                 break;
             };
-            info!("Read request: {req}");
+            trace!("Read request: {req}");
 
             let Some(response) = (match req.header.req_api_key {
                 18 => self.api_versions(&req),
@@ -511,7 +438,7 @@ impl KafkaServer {
                 break;
             };
 
-            info!("{response}");
+            trace!("{response}");
 
             let response_bytes = response.to_bytes();
             if let Err(e) = tcp_stream.write_all(&response_bytes) {

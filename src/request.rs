@@ -7,7 +7,7 @@ use std::io::{Cursor, Read, Write};
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::net::{TcpListener, TcpStream};
 
-use log::{error, info, trace};
+use log::{error, trace};
 
 use crate::metadata::print_hexdump;
 use crate::read_traits::{ReadInt, ReadString, ReadKafkaPrimitives};
@@ -26,7 +26,7 @@ pub struct Request {
 
 impl Request {
     pub fn from_stream(stream: &mut TcpStream) -> Option<Self> {
-        info!("### Request ###");
+        trace!("### Request ###");
         let size = stream.read_i32("")?;
         let mut req_bytes = vec![0_u8; size as usize];
         if let Err(e) = stream.read_exact(&mut req_bytes) {
@@ -130,7 +130,7 @@ pub struct DescribeTopicPartitionsBody {
 
 impl DescribeTopicPartitionsBody {
     fn from_stream(cursor: &mut CursorVec) -> Option<Self> {
-        info!("### DescribeTopicPartitionsBody ###");
+        trace!("### DescribeTopicPartitionsBody ###");
         let mut topics = Vec::new();
         let n_topics = cursor.read_u8("n_Topics")? - 1;
         for _ in 0..n_topics {
@@ -170,7 +170,7 @@ pub struct FetchReqBody {
 
 impl FetchReqBody {
     fn from_stream(cursor: &mut CursorVec) -> Option<Self> {
-        info!("### Fetch request body ###");
+        trace!("### Fetch request body ###");
         let max_wait_ms = cursor.read_u32("Max wait ms")?;
         let min_bytes = cursor.read_u32("Min bytes")?;
         let max_bytes = cursor.read_u32("Max bytes")?;
@@ -216,7 +216,7 @@ pub struct ProduceReqBody {
 
 impl ProduceReqBody {
     fn from_stream(cursor: &mut CursorVec) -> Option<Self> {
-        info!("\t### Produce request body ###");
+        trace!("\t### Produce request body ###");
 
         let len = cursor.read_u8("\t\tTransactional_id")?;
         assert_eq!(len, 0);
@@ -252,7 +252,7 @@ pub struct ProduceTopic {
 
 impl ProduceTopic {
     fn from_stream(cursor: &mut CursorVec) -> Option<Self> {
-        info!("\t\t### Produce topic###");
+        trace!("\t\t### Produce topic###");
         trace!("\t\t\tHere-01");
         let name = cursor.read_compact_string("\t\t\tTopic name")?;
         trace!("\t\t\tHere-02");
@@ -284,7 +284,7 @@ pub struct ProducePartition {
 
 impl ProducePartition {
     fn from_stream(cursor: &mut CursorVec) -> Option<Self> {
-        info!("\t\t\t### Produce partition###");
+        trace!("\t\t\t### Produce partition###");
         let index = cursor.read_u32("\t\t\t\tPartition index")?;
         let batch_size = cursor.read_unsigned_varint("\t\t\t\tBatch size+1")? - 1;
         let mut buf = vec![0_u8; batch_size as usize];
@@ -294,7 +294,6 @@ impl ProducePartition {
         }
 
         let _tag = cursor.read_u8("\t\t\t\tTag");
-        info!("\t\t\t\tHHH-read record batch");
 
         Some(Self {
             index,

@@ -7,7 +7,7 @@ use std::io::{Cursor, Read, Write};
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::net::{TcpListener, TcpStream};
 
-use log::{error, info};
+use log::{error, trace};
 
 use std::any::type_name;
 
@@ -103,7 +103,7 @@ impl Response {
             .map(|(topic_uuid, err, on_disk)| FetchResponse::new(topic_uuid, 0, err, on_disk)) //100=>Unknown topic
             .collect::<Vec<FetchResponse>>();
 
-        info!("n-fetch-responses: {}", fetch_responses.len());
+        
         let fetch_body = FetchRespBody{
             error_code, 
             throttle_time_ms: 0, 
@@ -163,8 +163,6 @@ impl Response {
         }
 
         self.body.to_bytes(&mut response);
-
-        info!("res-len: {}", response.len());
 
         let len = (response.len() - 4) as i32;
         //let len = 39 as i32;
@@ -399,7 +397,7 @@ impl FetchRespBody {
         let _ = write_to.write(&self.throttle_time_ms.to_be_bytes());
         let _ = write_to.write(&self.session_id.to_be_bytes());
         let length = self.fetch_responses.len() as u8 + 1;
-        info!("n-responses+1: {length}");
+        trace!("n-responses+1: {length}");
         let _ = write_to.write(&length.to_be_bytes());
         for fresponse in self.fetch_responses.iter() {
             fresponse.to_bytes(write_to);
@@ -477,7 +475,7 @@ impl FRPartition {
         let mut len_buf = [0_u8; 2];
         let len_buf_02 = u8_varint_encode(len, &mut len_buf);
         let _ = write_to.write(len_buf_02);
-        info!("records-len: {len}");
+        trace!("records-len: {len}");
         for r in self.records.iter() {
             let _ = write_to.write(&r.to_be_bytes());
         }
@@ -766,7 +764,7 @@ impl ProduceTopic {
     fn to_bytes(&self, write_to: &mut Vec<u8>) {
         let len = self.name.len() as u8 + 1;
         let _ = write_to.write(&len.to_be_bytes());
-        info!("topic-name-len: {}", len);
+        
         let _ = write_to.write(self.name.as_bytes());
 
         let len = self.partitions.len() as u8 + 1;

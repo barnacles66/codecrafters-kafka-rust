@@ -6,7 +6,7 @@ use std::io::{Cursor, Read};
 
 use std::fs::OpenOptions;
 
-use log::{error, info, trace};
+use log::{error, trace};
 
 use chrono::DateTime;
 
@@ -38,7 +38,7 @@ pub struct RecordBatch {
 
 impl RecordBatch {
     pub fn from_stream(cursor: &mut Cursor<Vec<u8>>) -> Option<Self> {
-        info!("### RecordBatch ###");
+        trace!("### RecordBatch ###");
         let base_offset = cursor.read_i64("\tBase offset")?;
 
         let batch_length = cursor.read_u32("\tBatch length")?;
@@ -50,7 +50,7 @@ impl RecordBatch {
         let crc = cursor.read_i32("\tCRC")?;
 
         let attributes = cursor.read_u16("")?;
-        info!("\tAttributes: {attributes:016b}");
+        trace!("\tAttributes: {attributes:016b}");
 
         let last_offset_delta = cursor.read_u32("\tLast offset delta")?;
 
@@ -60,14 +60,14 @@ impl RecordBatch {
             error!("Invalid timestamp");
             return None;
         };
-        info!("\tBase timestamp: {dt_time}");
+        trace!("\tBase timestamp: {dt_time}");
 
         let max_timestamp = cursor.read_u64("")?;
         let Some(dt_time) = DateTime::from_timestamp_millis(max_timestamp as i64) else {
             error!("Invalid timestamp");
             return None;
         };
-        info!("\tMax timestamp: {dt_time}");
+        trace!("\tMax timestamp: {dt_time}");
 
         let producer_id = cursor.read_i64("\tProducer ID")?;
 
@@ -149,7 +149,7 @@ impl Record {
         trace!("\t\tValue length: {value_length}");
         let pos = cursor.position();
         let after_value = pos + 1 + value_length as u64;
-        info!("\t\tPos={pos}, after_value:{after_value}");
+        trace!("\t\tPos={pos}, after_value:{after_value}");
 
         let krecord = KafkaRecord::from_stream(cursor, after_value)?;
 
@@ -178,11 +178,11 @@ pub enum KafkaRecord {
 
 impl KafkaRecord {
     fn from_stream(cursor: &mut Cursor<Vec<u8>>, after_value: u64) -> Option<Self> {
-        info!("\t\t### KafkaRecord ###");
+        trace!("\t\t### KafkaRecord ###");
         let _version = cursor.read_u8("\t\t\tVersion")?;
         let record_type = cursor.read_u8("\t\t\tRecord type")?;
 
-        //info!("{:?}: kafka-record-type: {record_type}", std::thread::current().id());
+        //trace!("{:?}: kafka-record-type: {record_type}", std::thread::current().id());
         match record_type {
             2 => {
                 /* TopicRecord */
@@ -317,7 +317,7 @@ pub struct PartitionRecord {
 impl PartitionRecord {
     #[allow(unused)]
     fn from_stream(cursor: &mut Cursor<Vec<u8>>, after_value: u64) -> Option<Self> {
-        info!("\t\t\t### PartitionRecord ###");
+        trace!("\t\t\t### PartitionRecord ###");
         let _version = cursor.read_u8("\t\t\t\tVersion")?;
         let partition_id = cursor.read_u32("\t\t\t\tPartition ID")?;
         let mut topic_uuid = vec![0_u8; 16];
@@ -459,7 +459,7 @@ pub fn print_hexdump(to_dump: &[u8], header: &str) {
         return;
     }
     let dump_string = String::from_utf8_lossy(&writer);
-    info!("{header}: ({} bytes)\n{}", to_dump.len(), dump_string);
+    trace!("{header}: ({} bytes)\n{}", to_dump.len(), dump_string);
 }
 
 pub fn uuid_to_string(uuid: &Vec<u8>) -> String {
