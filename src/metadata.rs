@@ -187,20 +187,17 @@ impl KafkaRecord {
             2 => {
                 /* TopicRecord */
                 TopicRecord::from_stream(cursor, after_value)
-                    .map(|record| KafkaRecord::Topic(record))
+                    .map(KafkaRecord::Topic)
             }
             3 => {
                 /* PartitionRecord */
                 PartitionRecord::from_stream(cursor, after_value)
-                    .map(|record| KafkaRecord::Partition(record))
-                //                trace!("Partition record: skipping");
-                //               cursor.set_position(after_value);
-                //              Some(KafkaRecord::Unknown(UnknownRecord {record_type}))
+                    .map(KafkaRecord::Partition)
             }
             12 => {
                 /* FeatureLevelRecord */
                 FeatureLevelRecord::from_stream(cursor, after_value)
-                    .map(|record| KafkaRecord::FeatureLevel(record))
+                    .map(KafkaRecord::FeatureLevel)
             }
             _ => {
                 trace!("\t\t\tUnknown record({record_type}): skipping");
@@ -462,7 +459,7 @@ pub fn print_hexdump(to_dump: &[u8], header: &str) {
     trace!("{header}: ({} bytes)\n{}", to_dump.len(), dump_string);
 }
 
-pub fn uuid_to_string(uuid: &Vec<u8>) -> String {
+pub fn uuid_to_string(uuid: &[u8]) -> String {
     uuid.iter().enumerate()
         .map(|(i, b)| {
             let mut h = String::new();
@@ -475,7 +472,7 @@ pub fn uuid_to_string(uuid: &Vec<u8>) -> String {
         .fold(String::new(), |acc, x| acc + &x)
 }
 
-pub fn uuids_to_string(uuids: &Vec<Vec<u8>>) -> String {
+pub fn uuids_to_string(uuids: &[Vec<u8>]) -> String {
     let mut uuids_string = uuids.iter()
         .map(|uuid| uuid_to_string(uuid))
         .fold(String::new(), |acc, x| acc + &x + ",");

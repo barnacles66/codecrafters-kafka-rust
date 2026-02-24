@@ -218,7 +218,7 @@ pub trait ReadKafkaPrimitives: std::io::Read + ReadInt {
         loop {
             let b = self.read_u8("")?;
             let k:u32 = (b & 0x07F) as u32;
-            n = n | (k << (i * 7));
+            n |=  (k << (i * 7));
 
             if b & 0x80 == 0 {
                 if !field_name.is_empty() { trace!("{field_name}: {n}"); }

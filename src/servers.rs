@@ -46,14 +46,12 @@ fn log_dir() -> Option<String> {
     let buf = read_file(&file_arg)?;
     trace!("Properties file:\n{buf}");
 
-    let log_dir = buf
+    buf
         .lines()
         .filter(|line| line.starts_with("log.dirs="))
         .filter_map(|line| line.strip_prefix("log.dirs="))
         .map(|dir_value| dir_value.to_string())
-        .next();
-
-    log_dir
+        .next()
 }
 
 fn list_dir(dir_name: &str) {
@@ -68,10 +66,9 @@ fn list_dir(dir_name: &str) {
     trace!("ls logdir({dir_name}):");
     rdir.filter_map(|res_dir_entry| res_dir_entry.ok())
         .map(|dir_entry| { 
-            if let Ok(mdata) = dir_entry.metadata() {
-                if mdata.is_dir() {
+            if let Ok(mdata) = dir_entry.metadata() 
+                && mdata.is_dir() {
                     list_dir(&dir_entry.path().to_string_lossy())
-                }
             }
             dir_entry.path()
         })
@@ -121,13 +118,10 @@ impl KafkaListener {
         let mut cursor = Cursor::new(contents.clone());
 
         let mut record_batches = Vec::new();
-        loop {
-            let record_batch = match RecordBatch::from_stream(&mut cursor) {
-                Some(b) => b,
-                None => break,
-            };
+        while let Some(record_batch) = RecordBatch::from_stream(&mut cursor) {
             record_batches.push(record_batch);
         }
+        
         //TODO: Check if cursor is empty. how: read a u8. if it works, it's not empty.
 
         record_batches
@@ -261,22 +255,21 @@ impl KafkaServer {
                 if err_code != 0 {
                     error!("Failed to find topic_name: {req_topic_name}. returning error response");
                     return Some(Response::new_produce_err
-                        (req.header.correlation_id, req_topic_name, index as i32, 3));
+                        (req.header.correlation_id, req_topic_name, index, 3));
                 }
 
                 let partitions = self.partitions(&topic_uuid);
                 let found = partitions
                     .iter()
-                    .find(|p| { 
+                    .any(|p| { 
                         info!("p.partition_id: {}, index: {}", p.partition_id, index as u32);
                         p.partition_id == index as u32
-                    })
-                    .is_some();
+                    });
 
                 if !found {
                     error!("Failed to find partition records for topic. Returning error response");
                     return Some(Response::new_produce_err
-                        (req.header.correlation_id, req_topic_name, index as i32, 3));
+                        (req.header.correlation_id, req_topic_name, index, 3));
                 }
 
                 let logdir =  log_dir().unwrap_or("/tmp/k".into());
@@ -320,19 +313,19 @@ impl KafkaServer {
         Some(response)
     }
 
-    fn uuids_errs_on_disks(&self, topic_uuids: &Vec<Vec<u8>>) 
+    fn uuids_errs_on_disks(&self, topic_uuids: &[Vec<u8>]) 
     -> Vec<(Vec<u8>, u16, Vec<u8>)>
     {
-        let uuids_errs_on_disks = topic_uuids.iter()
+        topic_uuids.iter()
             .map(|uuid| {
                 let name = self.uuid_to_name(uuid)
-                    .unwrap_or(String::new());
+                    .unwrap_or_default();
                 (uuid.clone(), name)
             })
             .map(|(uuid, name)| {
                 let log_file = log_dir()
-                    .and_then(|dir_name| Some(dir_name + "/" + &name + "-0/00000000000000000000.log"))
-                    .unwrap_or(String::new());
+                    .map(|dir_name| dir_name + "/" + &name + "-0/00000000000000000000.log")
+                    .unwrap_or_default();
                 (uuid, name, log_file) 
             })
             .map(|(uuid, name, log_file)| {
@@ -345,16 +338,13 @@ impl KafkaServer {
                     }
                 }
             })
-            .collect::<Vec<(Vec<u8>, u16, Vec<u8>)>>();
-
-        uuids_errs_on_disks 
+            .collect::<Vec<(Vec<u8>, u16, Vec<u8>)>>()
     }
 
     fn partitions(&self, topic_uuid: &Vec<u8>) -> Vec<PartitionRecord> {
         self.record_batches
             .iter()
-            .map(|batch| batch.records.iter())
-            .flatten()
+            .flat_map(|batch| batch.records.iter())
             .map(|record| &record.kafka_record)
             .filter_map(|kafka_record| match kafka_record {
                 KafkaRecord::Partition(record) if record.topic_uuid == *topic_uuid => {
@@ -367,8 +357,7 @@ impl KafkaServer {
 
     fn uuid_to_name(&self, topic_uuid: &Vec<u8>) -> Option<String> {
         self.record_batches.iter()
-            .map(|batch| batch.records.iter())
-            .flatten()
+            .flat_map(|batch| batch.records.iter())
             .map(|record| &record.kafka_record)
             .filter_map(|kafka_record| match kafka_record {
                 KafkaRecord::Topic(topic_record) => Some(topic_record),
@@ -381,23 +370,20 @@ impl KafkaServer {
     fn is_present(&self, topic_uuid: &Vec<u8>) -> bool {
         self.record_batches
             .iter()
-            .map(|batch| batch.records.iter())
-            .flatten()
+            .flat_map(|batch| batch.records.iter())
             .map(|record| &record.kafka_record)
             .filter_map(|kafka_record| match kafka_record {
                 KafkaRecord::Topic(topic_record) => Some(topic_record),
                 _ => None,
             })
-            .find(|topic_record| topic_record.topic_uuid == *topic_uuid)
-            .is_some()
+            .any(|topic_record| topic_record.topic_uuid == *topic_uuid)
     }
 
     fn err_uuid(&self, req_topic_name: &str) -> (u16, Vec<u8>) {
         let topic_record_opt = self
             .record_batches
             .iter()
-            .map(|batch| batch.records.iter())
-            .flatten()
+            .flat_map(|batch| batch.records.iter())
             .map(|record| &record.kafka_record)
             .filter_map(|kafka_record| match kafka_record {
                 KafkaRecord::Topic(topic_record) => Some(topic_record),

@@ -225,10 +225,10 @@ impl ProduceReqBody {
         let timeout_ms = cursor.read_u32("\t\tTimeout_ms")?;
 
         let n = cursor.read_u8("\t\tn-topics+1")? - 1; //TODO: this is an unsigned varint
-        let topics = (0..n).into_iter()
+        let topics = (0..n)
             .map(|_| ProduceTopic::from_stream(cursor))
             .take_while(Option::is_some)
-            .filter_map(|topic_opt| topic_opt)
+            .flatten()
             .collect::<Vec<ProduceTopic>>();
 
         if topics.len() != n as usize {
@@ -258,10 +258,10 @@ impl ProduceTopic {
         trace!("\t\t\tHere-02");
         let n = cursor.read_u8("\t\t\tn-partitions+1")? - 1; //TODO: this is an unsigned varint
         trace!("\t\t\tHere-03");
-        let partitions = (0..n).into_iter()
+        let partitions = (0..n)
             .map(|_| ProducePartition::from_stream(cursor))
             .take_while(Option::is_some)
-            .filter_map(|partition_opt| partition_opt)
+            .flatten()
             .collect::<Vec<ProducePartition>>();
 
         let _tag = cursor.read_u8("Tag");

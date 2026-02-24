@@ -430,17 +430,17 @@ impl FetchResponse {
     }
 
     fn to_bytes(&self, write_to: &mut Vec<u8>) {
-        write_to.write(&self.topic_uuid);
+        write_to.write_all(&self.topic_uuid);
 
         let len= self.partitions.len() as u8 + 1;
 
-        write_to.write(&len.to_be_bytes());
+        write_to.write_all(&len.to_be_bytes());
         for frp in self.partitions.iter() {
             frp.to_bytes(write_to);
         }
 
         let tag = 0_u32;
-        write_to.write(&tag.to_be_bytes());
+        write_to.write_all(&tag.to_be_bytes());
 
     }
 }
@@ -559,7 +559,7 @@ impl Topic {
         ) -> Self {
 
         let partitions = partition_records.into_iter()
-            .map(|record| Partition::from(record))
+            .map(Partition::from)
             .collect::<Vec<Partition>>();
 
         Self {
@@ -828,7 +828,7 @@ impl ProducePartition {
 
         let len = self.err_message.len() as u8;
         let _  = write_to.write(&len.to_be_bytes());
-        let _ = write_to.write(&self.err_message.as_bytes());
+        let _ = write_to.write(self.err_message.as_bytes());
 
         let tag = 0_u8;
         let _ = write_to.write(&tag.to_be_bytes());
