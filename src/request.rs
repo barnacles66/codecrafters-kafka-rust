@@ -112,9 +112,9 @@ impl Display for ReqBody {
         match self {
             ReqBody::ApiVer(_) => write!(f, ""),
             ReqBody::DescribeTopicPartitions(b) => write!(f, "{b}"),
-            ReqBody::Fetch(_) => write!(f, ""),
-            ReqBody::Produce(_) => write!(f, ""),
-            ReqBody::Other(_) => write!(f, ""),
+            ReqBody::Fetch(b) => write!(f, "{b:?}"),
+            ReqBody::Produce(b) => write!(f, "{b:?}"),
+            ReqBody::Other(b) => write!(f, "{b:?}"),
         }
     }
 }
@@ -231,6 +231,10 @@ impl ProduceReqBody {
             .filter_map(|topic_opt| topic_opt)
             .collect::<Vec<ProduceTopic>>();
 
+        if topics.len() != n as usize {
+            error!("Mismatch: n-topics: {n}, read  topics: {}", topics.len());
+        }
+
         Some(Self {
             transactional_id,
             acks,
@@ -249,14 +253,20 @@ pub struct ProduceTopic {
 impl ProduceTopic {
     fn from_stream(cursor: &mut CursorVec) -> Option<Self> {
         info!("\t\t### Produce topic###");
+        trace!("\t\t\tHere-01");
         let name = cursor.read_compact_string("\t\t\tTopic name")?;
+        trace!("\t\t\tHere-02");
         let n = cursor.read_u8("\t\t\tn-partitions+1")? - 1; //TODO: this is an unsigned varint
+        trace!("\t\t\tHere-03");
         let partitions = (0..n).into_iter()
             .map(|_| ProducePartition::from_stream(cursor))
             .take_while(Option::is_some)
             .filter_map(|partition_opt| partition_opt)
             .collect::<Vec<ProducePartition>>();
 
+        let _tag = cursor.read_u8("Tag");
+
+        trace!("\t\t\tHere-04");
         Some(Self {
             name,
             partitions,
@@ -274,14 +284,18 @@ pub struct ProducePartition {
 
 impl ProducePartition {
     fn from_stream(cursor: &mut CursorVec) -> Option<Self> {
-        info!("\t\t\t### Produce topic###");
+        info!("\t\t\t### Produce partition###");
         let index = cursor.read_u32("\t\t\t\tPartition index")?;
-        let batch_size = cursor.read_unsigned_varint("\t\t\t\tBatch size")?;
+        let batch_size = cursor.read_unsigned_varint("\t\t\t\tBatch size+1")? - 1;
         let mut buf = vec![0_u8; batch_size as usize];
         if let Err(e) = cursor.read_exact(&mut buf) {
-            error!("Failed to read topic uuid from the cursor: {e}");
+            error!("Failed to read record batch from the cursor: {e}");
             return None;
         }
+
+        let _tag = cursor.read_u8("\t\t\t\tTag");
+        info!("\t\t\t\tHHH-read record batch");
+
         Some(Self {
             index,
             batch_size,

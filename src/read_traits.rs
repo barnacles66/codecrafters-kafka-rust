@@ -185,6 +185,7 @@ pub trait ReadKafkaPrimitives: std::io::Read + ReadInt {
             if e.kind() != ErrorKind::UnexpectedEof {
                 error!("Failed to read compact_string: {e}, {:?}", e.kind());
             }
+            error!("read_compact_string(): Error while trying to read {string_len} bytes: {e}");
             return None;
         }
         let the_string = match String::from_utf8(buf) {
@@ -220,16 +221,19 @@ pub trait ReadKafkaPrimitives: std::io::Read + ReadInt {
             n = n | (k << (i * 7));
 
             if b & 0x80 == 0 {
+                if !field_name.is_empty() { info!("{field_name}: {n}"); }
                 return Some(n);
             }
 
             i += 1;
 
             if i > 7 {
+                error!("Error while reading unsigned varint for {field_name}");
                 return None;
             }
         }
 
+        error!("Error while reading unsigned varint for {field_name}");
         None
     }
 }

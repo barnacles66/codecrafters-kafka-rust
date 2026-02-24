@@ -130,9 +130,9 @@ impl Response {
         }
     }
 
-    pub fn new_produce(correlation_id: u32, name: &str, indices: Vec<i32>) -> Self {
+    pub fn new_produce(correlation_id: u32, topics_indices: Vec<(String, Vec<i32>)>) -> Self {
         let size = 0;
-        let body = RespBody::Produce(ProduceRespBody::new_resp_body(name, indices)); 
+        let body = RespBody::Produce(ProduceRespBody::new_resp_body(topics_indices)); 
         Self {
             size,
             correlation_id,
@@ -709,14 +709,13 @@ impl ProduceRespBody {
         }
     }
 
-    fn new_resp_body(name: &str, indices: Vec<i32>) -> Self {
-        /*
-        let topics = indices.iter()
-            .map(|index| ProduceTopic::new_topic(name, *index))
+    fn new_resp_body(topics_indices: Vec<(String, Vec<i32>)>) -> Self {
+        let topics = topics_indices.iter()
+            .map(|topic_indices| ProduceTopic::new_topic
+                (&topic_indices.0, topic_indices.1.clone()))
             .collect::<Vec<ProduceTopic>>();
-        */
         Self {
-            topics: vec![ProduceTopic::new_topic(name, indices)],
+            topics,
             throttle_time_ms: 0,
         }
     }
