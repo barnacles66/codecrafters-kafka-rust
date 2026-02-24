@@ -132,7 +132,7 @@ impl DescribeTopicPartitionsBody {
     fn from_stream(cursor: &mut CursorVec) -> Option<Self> {
         trace!("### DescribeTopicPartitionsBody ###");
         let mut topics = Vec::new();
-        let n_topics = cursor.read_u8("n_Topics")? - 1;
+        let n_topics = cursor.read_unsigned_varint("n_Topics")? - 1;
         for _ in 0..n_topics {
             let topic = cursor.read_compact_string("\tTopic_name")?;
             topics.push(topic);
@@ -177,7 +177,7 @@ impl FetchReqBody {
         let isolation_level = cursor.read_u8("Isolation level")?;
         let session_id = cursor.read_u32("Session ID")?;
         let session_epoch = cursor.read_u32("Session Epoch")?;
-        let topics_len = cursor.read_u8("n-Topics")? - 1;
+        let topics_len = cursor.read_unsigned_varint("n-Topics")? - 1;
         let mut topics = Vec::new();
         if topics_len > 0 {
             let topic_uuid = cursor.read_uuid("Topic UUID")?;
@@ -224,7 +224,7 @@ impl ProduceReqBody {
         let acks = cursor.read_i16("\t\tAcks")?;
         let timeout_ms = cursor.read_u32("\t\tTimeout_ms")?;
 
-        let n = cursor.read_u8("\t\tn-topics+1")? - 1; //TODO: this is an unsigned varint
+        let n = cursor.read_unsigned_varint("\t\tn-topics+1")? - 1; 
         let topics = (0..n)
             .map(|_| ProduceTopic::from_stream(cursor))
             .take_while(Option::is_some)
@@ -256,7 +256,7 @@ impl ProduceTopic {
         trace!("\t\t\tHere-01");
         let name = cursor.read_compact_string("\t\t\tTopic name")?;
         trace!("\t\t\tHere-02");
-        let n = cursor.read_u8("\t\t\tn-partitions+1")? - 1; //TODO: this is an unsigned varint
+        let n = cursor.read_unsigned_varint("\t\t\tn-partitions+1")? - 1; 
         trace!("\t\t\tHere-03");
         let partitions = (0..n)
             .map(|_| ProducePartition::from_stream(cursor))
@@ -302,31 +302,6 @@ impl ProducePartition {
         })
     }
 }
-
-/*
-pub struct ProduceRecordBatch {
-    pub base_offset: i64,
-    batch_size: u32,
-    partition_leader_epoch: i32,
-    magic_byte: u8,
-    crc: u32,
-    attributes: u16,
-    last_offset_delta: u32,
-    first_timestamp: u64,
-    last_timestamp: u64,
-    producer_id: u64,
-    producer_epoch: u16,
-    base_sequence: u32,
-    produce_records: Vec<ProduceRecord>,
-}
-
-struct ProduceRecord {
-    record_size: u32,
-    attributes: u8,
-
-
-}
-*/
 
 #[derive(Debug)]
 pub struct OtherReqBody {}

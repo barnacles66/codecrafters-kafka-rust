@@ -10,8 +10,6 @@ use log::{error, trace};
 
 use chrono::DateTime;
 
-use zigzag::ZigZagDecode;
-
 use hxdmp::hexdump;
 
 use crate::read_traits::ReadInt;
@@ -109,9 +107,9 @@ pub struct Record {
     pub attributes: u8,
     pub timestamp_delta: i8,
     pub offset_delta: i8,
-    pub key_length: i8,
-    pub value_length: i8,
-    pub header_array_count: u8,
+    pub key_length: i32,
+    pub value_length: i32,
+    pub header_array_count: u32,
 
     pub kafka_record: KafkaRecord,
 }
@@ -128,9 +126,7 @@ impl Record {
 
         let offset_delta = cursor.read_i8("\t\tOffset delta")?;
 
-        let key_length = cursor.read_u8("")?;
-        let key_length = key_length.zigzag_decode();
-        trace!("\t\tKey length: {key_length}");
+        let key_length = cursor.read_signed_varint("Key length")?;
 
         if key_length > 0 {
             let mut key = vec![0_u8; key_length as usize];
@@ -140,20 +136,15 @@ impl Record {
             }
         }
 
-        let mut value_length = cursor.read_u8("")?;
-        //TODO: must read one more byte if msb is set
-        if value_length & (1 << 7) != 0 {
-            value_length = cursor.read_u8("")?;
-        }
-        let value_length = value_length.zigzag_decode();
-        trace!("\t\tValue length: {value_length}");
+        let value_length = cursor.read_signed_varint("Value length")?;
+
         let pos = cursor.position();
         let after_value = pos + 1 + value_length as u64;
         trace!("\t\tPos={pos}, after_value:{after_value}");
 
         let krecord = KafkaRecord::from_stream(cursor, after_value)?;
 
-        let header_array_count = cursor.read_u8("\t\tHeader array count")?;
+        let header_array_count = cursor.read_unsigned_varint("\t\tHeader array count")?;
 
         Some(Self {
             length,
@@ -185,17 +176,14 @@ impl KafkaRecord {
         //trace!("{:?}: kafka-record-type: {record_type}", std::thread::current().id());
         match record_type {
             2 => {
-                /* TopicRecord */
                 TopicRecord::from_stream(cursor, after_value)
                     .map(KafkaRecord::Topic)
             }
             3 => {
-                /* PartitionRecord */
                 PartitionRecord::from_stream(cursor, after_value)
                     .map(KafkaRecord::Partition)
             }
             12 => {
-                /* FeatureLevelRecord */
                 FeatureLevelRecord::from_stream(cursor, after_value)
                     .map(KafkaRecord::FeatureLevel)
             }
@@ -219,28 +207,11 @@ impl FeatureLevelRecord {
     fn from_stream(cursor: &mut Cursor<Vec<u8>>, after_value: u64) -> Option<Self> {
         let version = cursor.read_u8("\t\t\t\tFeatureLevel Version")?;
 
-        let name_length = cursor.read_u8("")? - 1;
-        if name_length > 100 {
-            error!("Name length is too long: {name_length}");
-            return None;
-        }
-
-        let mut name = vec![0_u8; name_length as usize];
-        if let Err(e) = cursor.read_exact(&mut name) {
-            error!("Failed to read name of length: {name_length}: {e}");
-            return None;
-        }
-        let name = match String::from_utf8(name) {
-            Ok(n) => n,
-            Err(e) => {
-                println!("Failed to parse name as utf8: {e}");
-                return None;
-            }
-        };
-        trace!("\t\t\t\tName: {name}");
+        let name = cursor.read_compact_string("Feature name")?;
+        
         let feature_level = cursor.read_u16("\t\t\t\tFeature level")?;
 
-        let tagged_fields_count = cursor.read_u8("\t\t\t\tTagged fields count")?;
+        let tagged_fields_count = cursor.read_unsigned_varint("\t\t\t\tTagged fields count")?;
         //trace!("Tagged_fields_count: {tagged_fields_count}");
         if tagged_fields_count > 0 {
             error!("Unhandled: tagged_fields_count = {tagged_fields_count}");
@@ -263,20 +234,8 @@ pub struct TopicRecord {
 impl TopicRecord {
     fn from_stream(cursor: &mut Cursor<Vec<u8>>, after_value: u64) -> Option<Self> {
         let _version = cursor.read_u8("\t\t\t\tTopicRecord version")?;
-        let length = cursor.read_u8("\t\t\t\tLength")? - 1;
-        let mut name = vec![0_u8; length as usize];
-        if let Err(e) = cursor.read_exact(&mut name) {
-            error!("Failed to read name of length: {length}: {e}");
-            return None;
-        }
-        let name = match String::from_utf8(name) {
-            Ok(n) => n,
-            Err(e) => {
-                println!("Failed to parse name as utf8: {e}");
-                return None;
-            }
-        };
-        trace!("\t\t\t\tName: {name}");
+
+        let name = cursor.read_compact_string("Topic name")?;
 
         let mut topic_uuid = vec![0_u8; 16];
         if let Err(e) = cursor.read_exact(&mut topic_uuid) {
@@ -286,8 +245,8 @@ impl TopicRecord {
         //trace!("UUID: {topic_uuid:?}");
         trace!("\t\t\t\tUUID: {}", uuid_to_string(&topic_uuid));
 
-        let tagged_fields_count = cursor.read_u8("\t\t\t\tTagged fields count")?;
-        //trace!("\t\t\t\tTagged_fields_count: {tagged_fields_count}");
+        let tagged_fields_count = cursor.read_unsigned_varint("\t\t\t\tTagged fields count")?;
+
         if tagged_fields_count != 0 {
             error!("Unhandled: tagged_fields_count is not zero. It's {tagged_fields_count}");
             cursor.set_position(after_value);
@@ -323,28 +282,28 @@ impl PartitionRecord {
             return None;
         }
 
-        let replica_array_length = cursor.read_u8("")? - 1;
+        let replica_array_length = cursor.read_unsigned_varint("")? - 1;
         let mut replica_array = Vec::new();
         for _ in 0..replica_array_length {
             let id = cursor.read_u32("\t\t\t\tReplica ID")?;
             replica_array.push(id);
         }
 
-        let in_sync_replica_array_length = cursor.read_u8("")? - 1;
+        let in_sync_replica_array_length = cursor.read_unsigned_varint("")? - 1;
         let mut in_sync_replica_array = Vec::new();
         for _ in 0..in_sync_replica_array_length {
             let id = cursor.read_u32("\t\t\t\tIn-sync replica ID")?;
             in_sync_replica_array.push(id);
         }
 
-        let removing_replica_array_length = cursor.read_u8("")? - 1;
+        let removing_replica_array_length = cursor.read_unsigned_varint("")? - 1;
         let mut removing_replica_array = Vec::new();
         for _ in 0..removing_replica_array_length {
             let id = cursor.read_u32("\t\t\t\tRemoving replica ID")?;
             removing_replica_array.push(id);
         }
 
-        let adding_replica_array_length = cursor.read_u8("")? - 1;
+        let adding_replica_array_length = cursor.read_unsigned_varint("")? - 1;
         let mut adding_replica_array = Vec::new();
         for _ in 0..adding_replica_array_length {
             let id = cursor.read_u32("\t\t\t\tAdding replica ID")?;
@@ -355,7 +314,7 @@ impl PartitionRecord {
         let leader_epoch = cursor.read_u32("\t\t\t\tLeader Epoch")?;
         let partition_epoch = cursor.read_u32("\t\t\t\tPartition Epoch")?;
 
-        let dir_array_length = cursor.read_u8("")? - 1;
+        let dir_array_length = cursor.read_unsigned_varint("")? - 1;
         let mut dir_array = Vec::new();
         for _ in 0..dir_array_length {
             let mut dir_uuid = vec![0_u8; 16];
@@ -366,7 +325,7 @@ impl PartitionRecord {
             dir_array.push(dir_uuid);
         }
 
-        let tagged_fields_count = cursor.read_u8("")?;
+        let tagged_fields_count = cursor.read_unsigned_varint("")?;
         if 0 != tagged_fields_count {
             error!("tagged_fields_count is not zero.");
             cursor.set_position(after_value);

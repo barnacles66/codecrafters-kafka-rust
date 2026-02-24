@@ -177,8 +177,7 @@ pub trait ReadString: std::io::Read + ReadInt {
 
 pub trait ReadKafkaPrimitives: std::io::Read + ReadInt {
     fn read_compact_string(&mut self, field_name: &str) -> Option<String> {
-        //TODO: Read as an unsigned_varint
-        let string_len = self.read_u8("")? - 1;
+        let string_len = self.read_unsigned_varint("")? - 1;
 
         let mut buf = vec![0_u8; string_len as usize];
         if let Err(e) = self.read_exact(&mut buf) {
@@ -236,6 +235,19 @@ pub trait ReadKafkaPrimitives: std::io::Read + ReadInt {
         error!("Error while reading unsigned varint for {field_name}");
         None
     }
+
+    fn read_signed_varint(&mut self, field_name: &str) -> Option<i32> {
+        let mut n = self.read_unsigned_varint(field_name)?;
+        if n.is_multiple_of(2) {
+            let i = (n/2) as i32;
+            Some(i)
+        } else {
+            n += 1;
+            let mut i = (n/2) as i32;
+            i *= -1;
+            Some(i)
+        }
+    }
 }
 
 impl ReadInt for TcpStream {}
@@ -252,3 +264,5 @@ impl ReadKafkaPrimitives for CursorVec {}
 impl ReadInt for CursorVecRef<'_> {}
 impl ReadString for CursorVecRef<'_> {}
 impl ReadKafkaPrimitives for CursorVecRef<'_> {}
+
+//https://lemire.me/blog/2022/11/25/making-all-your-integers-positive-with-zigzag-encoding/
